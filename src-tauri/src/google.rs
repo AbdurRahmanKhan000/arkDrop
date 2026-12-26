@@ -1,4 +1,4 @@
-//! Real Google Drive integration (version 0.3.0).
+//! Real Google Drive integration (version 0.4.0).
 //!
 //! Sign-in: OAuth 2.0 authorization code + PKCE S256 with a loopback
 //! redirect on 127.0.0.1. The user signs in on Google's own page in

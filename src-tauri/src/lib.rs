@@ -1,10 +1,15 @@
 //! arkDrop desktop core.
 //!
-//! Version 0.3.0 connects real Google Drive accounts: OAuth sign-in in
-//! the browser, refresh tokens and the client secret in Windows
-//! Credential Manager, resumable chunked uploads, plus Google Picker to add existing folders.
+//! Version 0.4.0 connects real Google Drive accounts: OAuth sign-in in
+//! the browser, refresh tokens in Windows Credential Manager, resumable
+//! chunked uploads, plus Google Picker to add existing folders.
 //! OneDrive comes later.
-//! No secret is ever stored in code, files, or settings.
+//!
+//! The Google desktop client secret is embedded at compile time in
+//! production builds (injected by CI from a repository secret) so users
+//! can simply install and sign in. Developer builds embed nothing and
+//! fall back to a secret saved in Windows Credential Manager. The
+//! secret is never committed to source, logged, or shown in the UI.
 
 pub mod core;
 pub mod credentials;
@@ -130,8 +135,27 @@ fn save_granted_folders(
     save_settings(app, &settings)
 }
 
+/// Google desktop client secret embedded at compile time. Production
+/// builds set ARKDROP_GOOGLE_CLIENT_SECRET in CI (from a GitHub Actions
+/// secret entered by the owner); developer builds leave it unset.
+/// Desktop-app secrets cannot truly stay hidden inside a shipped binary
+/// — PKCE is the real protection — but the value must still never be
+/// committed, logged, printed, or returned to the interface.
+const EMBEDDED_GOOGLE_CLIENT_SECRET: Option<&str> =
+    option_env!("ARKDROP_GOOGLE_CLIENT_SECRET");
+
+fn google_secret_embedded() -> bool {
+    EMBEDDED_GOOGLE_CLIENT_SECRET
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty())
+}
+
 fn client_secret() -> Result<String, String> {
-    credentials::get(credentials::GOOGLE_SECRET_KEY).ok_or_else(|| {
+    core::resolve_client_secret(
+        EMBEDDED_GOOGLE_CLIENT_SECRET,
+        credentials::get(credentials::GOOGLE_SECRET_KEY),
+    )
+    .ok_or_else(|| {
         "Add the Google app secret in Settings first — paste it once, or \
          import the JSON file you downloaded from Google."
             .to_string()
@@ -226,6 +250,8 @@ fn app_info() -> AppInfo {
 struct SettingsView {
     google_client_id: String,
     google_secret_saved: bool,
+    /// True in production builds: sign-in is ready, no secret setup UI.
+    google_secret_embedded: bool,
 }
 
 #[tauri::command]
@@ -233,6 +259,7 @@ fn get_settings(app: tauri::AppHandle) -> SettingsView {
     SettingsView {
         google_client_id: load_client_id(&app),
         google_secret_saved: credentials::get(credentials::GOOGLE_SECRET_KEY).is_some(),
+        google_secret_embedded: google_secret_embedded(),
     }
 }
 

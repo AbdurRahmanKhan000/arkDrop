@@ -7,7 +7,7 @@ personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
 OneDrive support is coming in a later version.
 
-Part of the ARK Ecosystem. Current version: **0.3.0**.
+Part of the ARK Ecosystem. Current version: **0.4.0** (installer build; first public release after a fresh-install test).
 
 ## What it does
 
@@ -34,11 +34,15 @@ made for everyone, not just technical people.
 ## Google setup and privacy
 
 arkDrop is registered with Google as a desktop app. Its public app ID is
-built in; the matching **app secret is entered once by the owner** in
-**Settings → Google app secret** (paste it, or import the JSON downloaded
-from Google Cloud). The secret and every account's refresh token are
-stored only in **Windows Credential Manager** — never in files, settings,
-logs, or this repository. Access tokens live in memory only.
+built in. In **production installer builds**, the matching desktop app
+secret is embedded at compile time (injected by CI from a repository
+secret — see "Installer and releases" below), so users simply install
+arkDrop and sign in; there is no secret to paste and no JSON to import.
+Developer builds embed nothing and fall back to a secret entered once in
+**Settings → Google sign-in** (paste it, or import the JSON downloaded
+from Google Cloud). Every account's refresh token is stored only in
+**Windows Credential Manager** — never in files, settings, logs, or this
+repository. Access tokens live in memory only.
 
 Sign-in happens on Google's own page in your browser (OAuth 2.0 with
 PKCE and a loopback redirect); arkDrop never sees your password. There
@@ -64,10 +68,10 @@ One-time setup for the app owner: in Google Cloud console, open
 **APIs & Services → Library**, enable the **Google Picker API** in the
 arkDrop project, and wait a minute before first use.
 
-While the Google app is in **testing mode**, only listed test users can
-sign in and sign-in lasts about **7 days**; arkDrop then asks you to
-reconnect the account. Publishing the app (with Google brand
-verification) removes that limit.
+The Google app is published (**In production**), so anyone can sign in
+and sign-ins do not expire after 7 days. Google brand verification (the
+arkDrop name and logo on the consent screen) is being completed; until
+it is approved, Google may show a generic consent screen.
 
 ## Build from source
 
@@ -98,6 +102,32 @@ Rust core tests:
 cd src-tauri && cargo test
 ```
 
+## Installer and releases
+
+The Windows installer is an NSIS setup file (per-user install, no admin
+rights needed, WebView2 downloaded automatically if missing). It is
+built by GitHub Actions on a Windows runner — see
+[`.github/workflows/release.yml`](.github/workflows/release.yml):
+
+1. **One-time setup (owner only):** in this repository go to
+   **Settings → Secrets and variables → Actions → New repository
+   secret**, name it exactly `ARKDROP_GOOGLE_CLIENT_SECRET`, and paste
+   the Google desktop client secret as the value. The secret lives only
+   in GitHub's encrypted secret store; it is never committed, printed in
+   logs, or shared in chat. If it is ever exposed, rotate the client in
+   Google Cloud and update the secret.
+2. **Test build:** **Actions → Build Windows installer → Run workflow**.
+   When it finishes, download the `arkDrop-windows-installer` artifact
+   and test the installer on a real Windows PC.
+3. **Release:** push a version tag (for example `v0.4.0`). The workflow
+   builds the installer and creates a **draft** GitHub Release with it
+   attached. Review the draft, write the release notes, then press
+   **Publish release**. The website Download button points at the latest
+   published release.
+
+Until code signing is in place, Windows SmartScreen may warn on first
+run — choose **More info → Run anyway**.
+
 ## Website and privacy
 
 - Website: https://abdurrahmankhan000.github.io/arkDrop/
@@ -111,7 +141,7 @@ The site source lives in [`docs/`](docs/) and is published with GitHub Pages.
 - **Version 1** — real Google Drive connections (0.2.0), existing
   folders via Google Picker (0.3.0), OneDrive,
   Explorer right-click "Send with arkDrop", system-tray quick drop,
-  proper installer and code signing.
+  and code signing. (Proper NSIS installer: 0.4.0.)
 - **Version 2** — prompt-based organizing with your own AI key
   (ChatGPT, Claude, Gemini, OpenRouter), preview before applying, full undo.
 

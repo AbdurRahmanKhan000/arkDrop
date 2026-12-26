@@ -121,6 +121,26 @@ pub fn chunk_ranges(total_bytes: u64, chunk_bytes: u64) -> Vec<(u64, u64)> {
     ranges
 }
 
+/// Choose the Google desktop client secret for this build.
+///
+/// Production installers embed the secret at compile time (injected by
+/// CI from a repository secret, never committed to source). Developer
+/// builds have nothing embedded and fall back to the secret the owner
+/// saved in Windows Credential Manager. Embedded wins so a production
+/// install never depends on per-machine setup. Blank values count as
+/// absent. The value is never logged or returned to the interface.
+pub fn resolve_client_secret(
+    embedded: Option<&str>,
+    stored: Option<String>,
+) -> Option<String> {
+    if let Some(secret) = embedded.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(secret.to_string());
+    }
+    stored
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,10 +181,35 @@ mod tests {
     }
 
     #[test]
+    fn client_secret_resolution_order() {
+        // Production: embedded secret wins over any stored one.
+        assert_eq!(
+            resolve_client_secret(Some("embedded-value"), Some("stored-value".into())),
+            Some("embedded-value".to_string())
+        );
+        // Developer build: nothing embedded, stored secret is used.
+        assert_eq!(
+            resolve_client_secret(None, Some("stored-value".into())),
+            Some("stored-value".to_string())
+        );
+        // Blank embedded value (misconfigured CI) falls back to stored.
+        assert_eq!(
+            resolve_client_secret(Some("   "), Some("stored-value".into())),
+            Some("stored-value".to_string())
+        );
+        // Neither present: sign-in setup is still needed.
+        assert_eq!(resolve_client_secret(None, None), None);
+        assert_eq!(resolve_client_secret(Some(""), Some("  ".into())), None);
+    }
+
+    #[test]
     fn chunking_covers_the_whole_file() {
         let ranges = chunk_ranges(25 * 1024 * 1024, GOOGLE_CHUNK_BYTES);
         assert_eq!(ranges.len(), 4);
-        assert_eq!(ranges.iter().map(|(_, len)| len).sum::<u64>(), 25 * 1024 * 1024);
+        assert_eq!(
+            ranges.iter().map(|(_, len)| len).sum::<u64>(),
+            25 * 1024 * 1024
+        );
         assert_eq!(ranges[0], (0, GOOGLE_CHUNK_BYTES));
         assert!(chunk_ranges(0, GOOGLE_CHUNK_BYTES).is_empty());
         // Google chunk sizes must stay a multiple of 256 KB.

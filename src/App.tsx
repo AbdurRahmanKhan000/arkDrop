@@ -293,7 +293,7 @@ export default function App() {
   const hasDuplicates = filesWithDuplicates.some((f) => f.duplicate);
 
   const connect = useCallback(async () => {
-    if (!settings?.googleSecretSaved) {
+    if (!settings?.googleSecretSaved && !settings?.googleSecretEmbedded) {
       setPage("settings");
       showToast(
         "One setup step first: add the Google app secret in Settings (paste it once, or import the JSON you downloaded).",
@@ -1324,13 +1324,16 @@ function SettingsPage({
         </div>
         <div className="setting-row">
           <div className="grow">
-            <div className="title">Google app secret</div>
+            <div className="title">Google sign-in</div>
             <div className="sub">
-              {settings?.googleSecretSaved
-                ? "Saved in Windows Credential Manager. It is never shown again."
-                : "Paste it once, or import the JSON file downloaded from Google. It is stored only in Windows Credential Manager — never in a file, and never sent anywhere except Google."}
+              {settings?.googleSecretEmbedded
+                ? "Ready. Just connect your Google account — there is nothing to set up here."
+                : settings?.googleSecretSaved
+                  ? "Saved in Windows Credential Manager. It is never shown again."
+                  : "Paste the app secret once, or import the JSON file downloaded from Google. It is stored only in Windows Credential Manager — never in a file, and never sent anywhere except Google."}
             </div>
           </div>
+          {!settings?.googleSecretEmbedded && (
           <div className="field">
             <input
               className="text-input"
@@ -1356,6 +1359,7 @@ function SettingsPage({
               )}
             </div>
           </div>
+          )}
         </div>
         <div className="setting-row">
           <div className="grow">
@@ -1390,7 +1394,7 @@ function SettingsPage({
         <div className="setting-row">
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
-            <div className="title">arkDrop 0.3.0</div>
+            <div className="title">arkDrop 0.4.0</div>
             <div className="sub">
               Send files to any of your drives in one click. Part of the ARK Ecosystem.
             </div>

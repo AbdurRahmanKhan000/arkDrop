@@ -7,6 +7,8 @@ import type { DriveAccount, DriveFolder } from "./core";
 export interface SettingsView {
   googleClientId: string;
   googleSecretSaved: boolean;
+  /** Production build: Google sign-in is ready, no secret setup needed. */
+  googleSecretEmbedded: boolean;
 }
 
 export interface FileInfo {
@@ -53,6 +55,7 @@ export const api = {
     return {
       googleClientId: String(raw.google_client_id ?? ""),
       googleSecretSaved: Boolean(raw.google_secret_saved),
+      googleSecretEmbedded: Boolean(raw.google_secret_embedded),
     };
   },
   saveGoogleClientId: (clientId: string) =>
