@@ -22,6 +22,7 @@ import {
   Play,
   Plus,
   Presentation,
+  RefreshCw,
   RotateCcw,
   Send,
   Settings as SettingsIcon,
@@ -32,7 +33,7 @@ import {
   X,
 } from "lucide-react";
 import {
-  advance,
+  accountInitial,
   fileKind,
   findDuplicates,
   formatBytes,
@@ -40,76 +41,17 @@ import {
   transition,
   validateDestination,
   type DriveAccount,
+  type DriveFolder,
   type FileKind,
   type PickedFile,
   type QueueItem,
 } from "./lib/core";
+import { api, errorText, type SettingsView } from "./lib/api";
 
 type Page = "send" | "drives" | "activity" | "organize" | "settings";
 type ThemeChoice = "system" | "light" | "dark";
 
-const GB = 1024 ** 3;
-
-// Sample accounts so the app can be explored before real sign-in is set up.
-// Every sample is labelled "Demo" in the interface.
-const SAMPLE_ACCOUNTS: DriveAccount[] = [
-  {
-    id: "personal",
-    label: "Personal Drive",
-    provider: "google",
-    email: "you@gmail.com",
-    usedBytes: 9.4 * GB,
-    totalBytes: 15 * GB,
-    demo: true,
-    folders: ["Documents", "Photos", "Family", "Backups"],
-  },
-  {
-    id: "university",
-    label: "University Drive",
-    provider: "google",
-    email: "you@university.edu.pk",
-    usedBytes: 22.1 * GB,
-    totalBytes: 30 * GB,
-    demo: true,
-    folders: ["Semester 3", "Assignments", "Lectures", "Projects"],
-  },
-  {
-    id: "onedrive",
-    label: "OneDrive",
-    provider: "microsoft",
-    email: "you@outlook.com",
-    usedBytes: 3.2 * GB,
-    totalBytes: 5 * GB,
-    demo: true,
-    folders: ["Documents", "Pictures", "Desktop"],
-  },
-];
-
-const SAMPLE_FILES: PickedFile[] = [
-  { id: "s1", name: "Assignment 3 - Final.docx", size: 248_000, kind: "document" },
-  { id: "s2", name: "Class presentation.mp4", size: 186 * 1024 ** 2, kind: "video" },
-  { id: "s3", name: "Team photo.jpg", size: 4.6 * 1024 ** 2, kind: "image", duplicate: true },
-];
-
-const SAMPLE_QUEUE: QueueItem[] = [
-  {
-    id: "q-done",
-    fileName: "Semester notes.pdf",
-    size: 8.2 * 1024 ** 2,
-    destination: "University Drive · Semester 3",
-    status: "done",
-    progress: 1,
-  },
-  {
-    id: "q-failed",
-    fileName: "Lecture recording.mp4",
-    size: 412 * 1024 ** 2,
-    destination: "Personal Drive · Backups",
-    status: "failed",
-    progress: 0.63,
-    error: "Connection was lost. You can try again — it will continue where it stopped.",
-  },
-];
+const ROOT_FOLDER: DriveFolder = { id: "root", name: "My Drive (main folder)" };
 
 function kindIcon(kind: FileKind) {
   const props = { size: 18, strokeWidth: 1.8 };
@@ -133,21 +75,17 @@ function useTheme() {
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
-
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
   }, []);
-
   const resolved = choice === "system" ? (systemDark ? "dark" : "light") : choice;
-
   useEffect(() => {
     document.documentElement.dataset.theme = resolved;
     localStorage.setItem("arkdrop-theme", choice);
   }, [choice, resolved]);
-
   return { choice, setChoice, resolved };
 }
 
@@ -159,27 +97,30 @@ async function windowAction(action: "minimize" | "toggleMaximize" | "close") {
     else if (action === "close") await win.close();
     else await win.toggleMaximize();
   } catch {
-    // Running in a plain browser (preview) — window controls are decorative.
+    // Plain-browser preview: window controls are decorative.
   }
 }
 
 export default function App() {
   const { choice: themeChoice, setChoice: setThemeChoice } = useTheme();
   const [page, setPage] = useState<Page>("send");
-  const [accounts] = useState<DriveAccount[]>(SAMPLE_ACCOUNTS);
-  const [accountId, setAccountId] = useState("university");
-  const [folder, setFolder] = useState("Semester 3");
-  const [files, setFiles] = useState<PickedFile[]>(SAMPLE_FILES);
-  const [queue, setQueue] = useState<QueueItem[]>(SAMPLE_QUEUE);
-  const [dragging, setDragging] = useState(false);
+  const [accounts, setAccounts] = useState<DriveAccount[]>([]);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
+  const [accountId, setAccountId] = useState<string>("");
+  const [folders, setFolders] = useState<DriveFolder[]>([ROOT_FOLDER]);
+  const [folderId, setFolderId] = useState("root");
+  const [folderFiles, setFolderFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<PickedFile[]>([]);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const account = accounts.find((a) => a.id === accountId);
+  const folder = folders.find((f) => f.id === folderId) ?? ROOT_FOLDER;
   const totalBytes = useMemo(() => files.reduce((sum, f) => sum + f.size, 0), [files]);
-  const check = validateDestination(account, folder, totalBytes);
-  const hasDuplicates = files.some((f) => f.duplicate);
+  const check = validateDestination(account, folder.name, totalBytes);
   const activeCount = queue.filter(
     (q) => q.status === "sending" || q.status === "waiting" || q.status === "paused",
   ).length;
@@ -187,78 +128,234 @@ export default function App() {
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 4200);
+    toastTimer.current = window.setTimeout(() => setToast(null), 5200);
   }, []);
 
-  // Demo transfer engine: advances sending items until they complete.
-  // Replaced by the real upload engine once accounts are connected.
-  useEffect(() => {
-    if (!queue.some((q) => q.status === "sending")) return;
-    const timer = window.setInterval(() => {
-      setQueue((current) =>
-        current.map((q) => advance(q, 0.02 + Math.random() * 0.05)),
+  const refreshAccounts = useCallback(async () => {
+    try {
+      const list = await api.listAccounts();
+      setAccounts(list);
+      setAccountId((current) =>
+        list.some((a) => a.id === current) ? current : (list[0]?.id ?? ""),
       );
-    }, 240);
-    return () => window.clearInterval(timer);
-  }, [queue]);
+    } catch {
+      setAccounts([]);
+    } finally {
+      setAccountsLoaded(true);
+    }
+  }, []);
 
-  const addFiles = useCallback(
-    (incoming: FileList | File[]) => {
-      const list = Array.from(incoming);
-      if (list.length === 0) return;
-      setFiles((current) => {
-        const duplicates = findDuplicates(
-          list.map((f) => f.name),
-          current.map((f) => f.name),
+  const refreshSettings = useCallback(async () => {
+    try {
+      setSettings(await api.getSettings());
+    } catch {
+      setSettings(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAccounts();
+    void refreshSettings();
+  }, [refreshAccounts, refreshSettings]);
+
+  // Real upload progress from the Rust core.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    api
+      .onUploadProgress((event) => {
+        setQueue((current) =>
+          current.map((q) => {
+            if (q.id !== event.id) return q;
+            const progress =
+              event.totalBytes > 0
+                ? Math.min(1, event.sentBytes / event.totalBytes)
+                : q.progress;
+            if (event.status === "done")
+              return { ...q, status: "done" as const, progress: 1, error: undefined };
+            if (event.status === "failed")
+              return {
+                ...q,
+                status: "failed" as const,
+                progress: Math.max(q.progress, progress),
+                error: event.error ?? "Could not send. Please try again.",
+              };
+            if (event.status === "cancelled")
+              return { ...q, status: "cancelled" as const };
+            return {
+              ...q,
+              status: q.status === "paused" ? q.status : ("sending" as const),
+              progress: Math.max(q.progress, progress),
+            };
+          }),
         );
-        const added: PickedFile[] = list.map((f, i) => ({
-          id: `f-${Date.now()}-${i}`,
-          name: f.name,
-          size: f.size,
-          kind: fileKind(f.name),
-          duplicate: duplicates.has(f.name),
-        }));
-        return [...current, ...added];
-      });
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
+  }, []);
+
+  const addPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      try {
+        const infos = await api.statFiles(paths);
+        if (infos.length === 0) {
+          showToast("Those items could not be read as files.");
+          return;
+        }
+        setFiles((current) => {
+          const existing = new Set(current.map((f) => f.path));
+          const fresh = infos.filter((info) => !existing.has(info.path));
+          const added: PickedFile[] = fresh.map((info) => ({
+            id: info.path,
+            path: info.path,
+            name: info.name,
+            size: info.size,
+            kind: fileKind(info.name),
+          }));
+          return [...current, ...added];
+        });
+      } catch (error) {
+        showToast(errorText(error));
+      }
     },
-    [],
+    [showToast],
   );
 
-  const chooseAccount = (next: DriveAccount) => {
-    setAccountId(next.id);
-    setFolder(next.folders[0] ?? "");
-  };
+  // Drag and drop from Explorer gives real file paths.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    api
+      .onFileDrop((paths) => void addPaths(paths))
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
+  }, [addPaths]);
 
-  const sendFiles = () => {
-    if (!account || !check.ok) return;
-    const items: QueueItem[] = files.map((f, i) => ({
-      id: `q-${Date.now()}-${i}`,
-      fileName: f.name,
-      size: f.size,
-      destination: `${account.label} · ${folder}`,
-      status: "sending",
-      progress: 0,
-    }));
-    setQueue((current) => [...items, ...current]);
-    setFiles([]);
-    setPage("activity");
-    showToast(
-      account.demo
-        ? "Demo mode: showing how sending will look. Connect a real account to send for real."
-        : `Sending ${items.length} file${items.length === 1 ? "" : "s"} to ${account.label}.`,
+  // Load the selected account's arkDrop folders.
+  useEffect(() => {
+    if (!account || account.needsReconnect) {
+      setFolders([ROOT_FOLDER]);
+      setFolderId("root");
+      return;
+    }
+    let cancelled = false;
+    api
+      .listFolders(account.id)
+      .then((list) => {
+        if (cancelled) return;
+        setFolders([ROOT_FOLDER, ...list]);
+        setFolderId((current) =>
+          current === "root" || list.some((f) => f.id === current) ? current : "root",
+        );
+      })
+      .catch((error) => {
+        if (!cancelled) showToast(errorText(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, showToast]);
+
+  // Names already in the chosen folder, for the duplicate warning.
+  useEffect(() => {
+    if (!account || account.needsReconnect) {
+      setFolderFiles([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listFolderFiles(account.id, folderId)
+      .then((names) => {
+        if (!cancelled) setFolderFiles(names);
+      })
+      .catch(() => {
+        if (!cancelled) setFolderFiles([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, folderId]);
+
+  const filesWithDuplicates = useMemo(() => {
+    const duplicates = findDuplicates(
+      files.map((f) => f.name),
+      folderFiles,
     );
+    return files.map((f) => ({ ...f, duplicate: duplicates.has(f.name) }));
+  }, [files, folderFiles]);
+  const hasDuplicates = filesWithDuplicates.some((f) => f.duplicate);
+
+  const connect = useCallback(async () => {
+    if (!settings?.googleSecretSaved) {
+      setPage("settings");
+      showToast(
+        "One setup step first: add the Google app secret in Settings (paste it once, or import the JSON you downloaded).",
+      );
+      return;
+    }
+    setConnecting(true);
+    try {
+      const connected = await api.connectGoogleAccount();
+      await refreshAccounts();
+      setAccountId(connected.id);
+      showToast(`${connected.email} is connected.`);
+    } catch (error) {
+      showToast(errorText(error));
+    } finally {
+      setConnecting(false);
+    }
+  }, [settings, refreshAccounts, showToast]);
+
+  const sendFiles = async () => {
+    if (!account || !check.ok) return;
+    try {
+      const ids = await api.startUploads(
+        account.id,
+        folder.id,
+        files.map((f) => f.path),
+      );
+      const items: QueueItem[] = files.map((f, i) => ({
+        id: ids[i],
+        fileName: f.name,
+        size: f.size,
+        destination: `${account.name} · ${folder.name}`,
+        status: "sending",
+        progress: 0,
+      }));
+      setQueue((current) => [...items, ...current]);
+      setFiles([]);
+      setPage("activity");
+      showToast(
+        `Sending ${items.length} file${items.length === 1 ? "" : "s"} to ${account.name}.`,
+      );
+    } catch (error) {
+      showToast(errorText(error));
+    }
   };
 
-  const queueAction = (id: string, action: "pause" | "resume" | "cancel" | "retry") => {
+  const queueAction = async (
+    id: string,
+    action: "pause" | "resume" | "cancel" | "retry",
+  ) => {
     setQueue((current) =>
       current.map((q) => {
         if (q.id !== id) return q;
         if (action === "pause") return transition(q, "paused");
         if (action === "resume") return transition(q, "sending");
         if (action === "cancel") return transition(q, "cancelled");
-        return transition(transition(q, "waiting"), "sending");
+        return transition(q, "sending");
       }),
     );
+    try {
+      await api.uploadControl(id, action);
+    } catch (error) {
+      showToast(errorText(error));
+    }
   };
 
   const navItems: { page: Page; label: string; icon: React.ReactNode; badge?: string }[] = [
@@ -285,7 +382,6 @@ export default function App() {
           <img src="/logo.svg" alt="" />
           arkDrop
         </div>
-        <span className="badge">Demo mode</span>
         <div className="spacer" data-tauri-drag-region />
         <div className="window-controls">
           <button aria-label="Minimize" onClick={() => windowAction("minimize")}>
@@ -322,10 +418,16 @@ export default function App() {
             <span>Settings</span>
           </button>
           <div className="nav-account">
-            <div className="avatar" aria-hidden="true">A</div>
+            <div className="avatar" aria-hidden="true">
+              {account ? accountInitial(account) : "A"}
+            </div>
             <div className="who">
-              <b>Your drives</b>
-              <span>{accounts.length} connected (demo)</span>
+              <b>{account ? account.name : "Your drives"}</b>
+              <span>
+                {accounts.length === 0
+                  ? "No drive connected yet"
+                  : `${accounts.length} Google Drive${accounts.length === 1 ? "" : "s"} connected`}
+              </span>
             </div>
           </div>
         </nav>
@@ -334,45 +436,55 @@ export default function App() {
           {page === "send" && (
             <SendPage
               accounts={accounts}
+              accountsLoaded={accountsLoaded}
               account={account}
+              folders={folders}
               folder={folder}
-              files={files}
+              files={filesWithDuplicates}
               totalBytes={totalBytes}
               check={check}
               hasDuplicates={hasDuplicates}
-              dragging={dragging}
-              setDragging={setDragging}
-              onChooseAccount={chooseAccount}
-              onChooseFolder={setFolder}
-              onAddFiles={addFiles}
+              connecting={connecting}
+              onConnect={connect}
+              onCancelConnect={() => void api.cancelConnect()}
+              onChooseAccount={(a) => {
+                setAccountId(a.id);
+                setFolderId("root");
+              }}
+              onChooseFolder={setFolderId}
+              onFoldersChanged={setFolders}
+              onBrowse={async () => addPaths(await api.pickFiles())}
               onRemoveFile={(id) => setFiles((c) => c.filter((f) => f.id !== id))}
-              onBrowse={() => fileInput.current?.click()}
               onSend={sendFiles}
+              onToast={showToast}
             />
           )}
           {page === "drives" && (
-            <DrivesPage accounts={accounts} onToast={showToast} />
+            <DrivesPage
+              accounts={accounts}
+              connecting={connecting}
+              onConnect={connect}
+              onCancelConnect={() => void api.cancelConnect()}
+              onChanged={refreshAccounts}
+              onToast={showToast}
+            />
           )}
           {page === "activity" && (
             <ActivityPage queue={queue} onAction={queueAction} onGoSend={() => setPage("send")} />
           )}
           {page === "organize" && <OrganizePage account={account} onToast={showToast} />}
           {page === "settings" && (
-            <SettingsPage themeChoice={themeChoice} onTheme={setThemeChoice} onToast={showToast} />
+            <SettingsPage
+              themeChoice={themeChoice}
+              onTheme={setThemeChoice}
+              settings={settings}
+              onSettingsChanged={refreshSettings}
+              onToast={showToast}
+            />
           )}
         </main>
       </div>
 
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          if (e.target.files) addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
       {toast && (
         <div className="toast" role="status">
           <CheckCircle2 size={17} />
@@ -384,6 +496,20 @@ export default function App() {
 }
 
 function StorageBar({ account }: { account: DriveAccount }) {
+  if (account.needsReconnect) {
+    return (
+      <div className="storage">
+        <div className="caption warn-text">Sign-in expired — reconnect this account.</div>
+      </div>
+    );
+  }
+  if (account.totalBytes <= 0) {
+    return (
+      <div className="storage">
+        <div className="caption">{formatBytes(account.usedBytes)} used</div>
+      </div>
+    );
+  }
   const percent = storagePercent(account);
   return (
     <div className="storage">
@@ -402,24 +528,48 @@ function StorageBar({ account }: { account: DriveAccount }) {
 
 interface SendPageProps {
   accounts: DriveAccount[];
+  accountsLoaded: boolean;
   account: DriveAccount | undefined;
-  folder: string;
+  folders: DriveFolder[];
+  folder: DriveFolder;
   files: PickedFile[];
   totalBytes: number;
   check: { ok: boolean; reason?: string };
   hasDuplicates: boolean;
-  dragging: boolean;
-  setDragging: (v: boolean) => void;
+  connecting: boolean;
+  onConnect: () => void;
+  onCancelConnect: () => void;
   onChooseAccount: (a: DriveAccount) => void;
-  onChooseFolder: (f: string) => void;
-  onAddFiles: (files: FileList | File[]) => void;
-  onRemoveFile: (id: string) => void;
+  onChooseFolder: (id: string) => void;
+  onFoldersChanged: (folders: DriveFolder[]) => void;
   onBrowse: () => void;
+  onRemoveFile: (id: string) => void;
   onSend: () => void;
+  onToast: (m: string) => void;
 }
 
 function SendPage(props: SendPageProps) {
   const { account, files } = props;
+  const [dragging, setDragging] = useState(false);
+  const [newFolderName, setNewFolderName] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+
+  const createFolder = async () => {
+    if (!account || newFolderName === null) return;
+    setCreatingFolder(true);
+    try {
+      const created = await api.createFolder(account.id, newFolderName);
+      props.onFoldersChanged([...props.folders, created]);
+      props.onChooseFolder(created.id);
+      setNewFolderName(null);
+      props.onToast(`Folder "${created.name}" created in ${account.name}.`);
+    } catch (error) {
+      props.onToast(errorText(error));
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-head">
@@ -429,216 +579,307 @@ function SendPage(props: SendPageProps) {
             Pick your files, choose where they go, and send — no need to open Drive in a browser.
           </p>
         </div>
-        <span className="badge accent">Demo accounts</span>
       </div>
 
-      <h2 className="section-title">1. Where should they go?</h2>
-      <div className="dest-grid">
-        {props.accounts.map((a) => (
-          <button
-            key={a.id}
-            className={`dest-card${account?.id === a.id ? " selected" : ""}`}
-            onClick={() => props.onChooseAccount(a)}
-            aria-pressed={account?.id === a.id}
-          >
-            <span className="row">
-              <b>{a.label}</b>
-              {account?.id === a.id && <Check className="check" size={17} />}
-            </span>
-            <span className="email">
-              {a.provider === "google" ? "Google Drive" : "OneDrive"} · {a.email}
-            </span>
-            <StorageBar account={a} />
-          </button>
-        ))}
-      </div>
-
-      {account && (
+      {props.accountsLoaded && props.accounts.length === 0 ? (
+        <div className="card empty">
+          <div className="icon"><CloudUpload size={40} strokeWidth={1.5} /></div>
+          <b>Connect your Google Drive</b>
+          <p>
+            Sign in once on Google&apos;s own page, and you can send files here
+            in one click. arkDrop never sees your password, and it can only
+            touch folders and files it creates itself.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 18 }}>
+            <button className="btn primary send" onClick={props.onConnect} disabled={props.connecting}>
+              {props.connecting ? "Waiting for Google sign-in…" : "Connect Google Drive"}
+            </button>
+            {props.connecting && (
+              <button className="btn" onClick={props.onCancelConnect}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <p className="hint" style={{ marginTop: 14 }}>
+            OneDrive is coming soon — Google Drive is ready now.
+          </p>
+        </div>
+      ) : (
         <>
-          <h2 className="section-title">Folder in {account.label}</h2>
-          <div className="folder-row">
-            {account.folders.map((f) => (
+          <h2 className="section-title">1. Where should they go?</h2>
+          <div className="dest-grid">
+            {props.accounts.map((a) => (
               <button
-                key={f}
-                className={`chip${props.folder === f ? " selected" : ""}`}
-                onClick={() => props.onChooseFolder(f)}
-                aria-pressed={props.folder === f}
+                key={a.id}
+                className={`dest-card${account?.id === a.id ? " selected" : ""}`}
+                onClick={() => props.onChooseAccount(a)}
+                aria-pressed={account?.id === a.id}
               >
-                <Folder size={15} />
-                {f}
+                <span className="row">
+                  <b>{a.name}</b>
+                  {account?.id === a.id && <Check className="check" size={17} />}
+                </span>
+                <span className="email">Google Drive · {a.email}</span>
+                <StorageBar account={a} />
               </button>
             ))}
-            <button className="chip" disabled title="Available when a real account is connected">
-              <Plus size={15} /> New folder
+            <button
+              className="dest-card"
+              onClick={props.onConnect}
+              disabled={props.connecting}
+            >
+              <span className="row">
+                <Plus size={16} />
+                <b>{props.connecting ? "Waiting for sign-in…" : "Connect another"}</b>
+              </span>
+              <span className="email">Add another Google account</span>
+            </button>
+            <div className="dest-card" aria-disabled="true" style={{ opacity: 0.55 }}>
+              <span className="row">
+                <b>OneDrive</b>
+                <span className="badge">Coming soon</span>
+              </span>
+              <span className="email">Microsoft accounts arrive in a later version</span>
+            </div>
+          </div>
+          {props.connecting && (
+            <div style={{ marginTop: 10 }}>
+              <button className="btn subtle small" onClick={props.onCancelConnect}>
+                Cancel sign-in
+              </button>
+            </div>
+          )}
+
+          {account && (
+            <>
+              <h2 className="section-title">Folder in {account.name}</h2>
+              <div className="folder-row">
+                {props.folders.map((f) => (
+                  <button
+                    key={f.id}
+                    className={`chip${props.folder.id === f.id ? " selected" : ""}`}
+                    onClick={() => props.onChooseFolder(f.id)}
+                    aria-pressed={props.folder.id === f.id}
+                  >
+                    <Folder size={15} />
+                    {f.name}
+                  </button>
+                ))}
+                {newFolderName === null ? (
+                  <button className="chip" onClick={() => setNewFolderName("")}>
+                    <Plus size={15} /> New folder
+                  </button>
+                ) : (
+                  <span className="folder-create">
+                    <input
+                      className="text-input"
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder="Folder name"
+                      aria-label="New folder name"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void createFolder();
+                        if (e.key === "Escape") setNewFolderName(null);
+                      }}
+                    />
+                    <button
+                      className="btn primary small"
+                      onClick={createFolder}
+                      disabled={creatingFolder || !newFolderName.trim()}
+                    >
+                      Create
+                    </button>
+                    <button className="btn subtle small" onClick={() => setNewFolderName(null)}>
+                      Cancel
+                    </button>
+                  </span>
+                )}
+              </div>
+              <p className="hint" style={{ marginTop: 8 }}>
+                For your privacy, Google only lets arkDrop see folders it created
+                itself — not your whole Drive. Create a folder here once, and it
+                will always appear in this list.
+              </p>
+            </>
+          )}
+
+          <h2 className="section-title">2. Which files?</h2>
+          <div
+            className={`dropzone${dragging ? " dragging" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+            }}
+          >
+            <div className="icon">
+              <CloudUpload size={36} strokeWidth={1.5} />
+            </div>
+            <b>Drag your files here</b>
+            <p>Documents, photos, videos — anything on this computer.</p>
+            <button className="btn" onClick={props.onBrowse}>
+              Choose files
+            </button>
+          </div>
+
+          {files.length > 0 && (
+            <div className="card file-list">
+              {files.map((f) => (
+                <div className="file-row" key={f.id}>
+                  <div className="file-icon">{kindIcon(f.kind)}</div>
+                  <div className="meta">
+                    <div className="name">{f.name}</div>
+                    <div className="detail">
+                      <span>{formatBytes(f.size)}</span>
+                      {f.duplicate && (
+                        <span className="warn-text">A file with this name is already there</span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    className="btn subtle icon-only"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => props.onRemoveFile(f.id)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {props.hasDuplicates && (
+            <div className="notice" role="note">
+              <TriangleAlert size={17} />
+              <span>
+                One of these files has the same name as a file already in the folder.
+                Sending keeps both files — nothing is overwritten.
+              </span>
+            </div>
+          )}
+
+          <div className="card send-bar">
+            <div className="summary">
+              <b>
+                {files.length === 0
+                  ? "No files chosen yet"
+                  : `${files.length} file${files.length === 1 ? "" : "s"} · ${formatBytes(props.totalBytes)}`}
+              </b>
+              <span>
+                {account
+                  ? `To ${account.name} · ${props.folder.name}`
+                  : "Choose a drive to continue"}
+              </span>
+            </div>
+            {!props.check.ok && files.length > 0 && (
+              <span className="warn-text" style={{ fontSize: 13 }}>{props.check.reason}</span>
+            )}
+            <button className="btn primary send" disabled={!props.check.ok} onClick={props.onSend}>
+              <Send size={17} />
+              Send
             </button>
           </div>
         </>
       )}
-
-      <h2 className="section-title">2. Which files?</h2>
-      <div
-        className={`dropzone${props.dragging ? " dragging" : ""}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          props.setDragging(true);
-        }}
-        onDragLeave={() => props.setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          props.setDragging(false);
-          props.onAddFiles(e.dataTransfer.files);
-        }}
-      >
-        <div className="icon">
-          <CloudUpload size={36} strokeWidth={1.5} />
-        </div>
-        <b>Drag your files here</b>
-        <p>Documents, photos, videos — anything on this computer.</p>
-        <button className="btn" onClick={props.onBrowse}>
-          Choose files
-        </button>
-      </div>
-
-      {files.length > 0 && (
-        <div className="card file-list">
-          {files.map((f) => (
-            <div className="file-row" key={f.id}>
-              <div className="file-icon">{kindIcon(f.kind)}</div>
-              <div className="meta">
-                <div className="name">{f.name}</div>
-                <div className="detail">
-                  <span>{formatBytes(f.size)}</span>
-                  {f.duplicate && (
-                    <span className="warn-text">A file with this name is already there</span>
-                  )}
-                </div>
-              </div>
-              <button
-                className="btn subtle icon-only"
-                aria-label={`Remove ${f.name}`}
-                onClick={() => props.onRemoveFile(f.id)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {props.hasDuplicates && (
-        <div className="notice" role="note">
-          <TriangleAlert size={17} />
-          <span>
-            One of these files has the same name as a file already in the folder.
-            Sending will keep both — the new one gets a number added, so nothing is overwritten.
-          </span>
-        </div>
-      )}
-
-      <div className="card send-bar">
-        <div className="summary">
-          <b>
-            {files.length === 0
-              ? "No files chosen yet"
-              : `${files.length} file${files.length === 1 ? "" : "s"} · ${formatBytes(props.totalBytes)}`}
-          </b>
-          <span>
-            {account
-              ? `To ${account.label} · ${props.folder}${account.demo ? " (demo)" : ""}`
-              : "Choose a drive to continue"}
-          </span>
-        </div>
-        {!props.check.ok && files.length > 0 && (
-          <span className="warn-text" style={{ fontSize: 13 }}>{props.check.reason}</span>
-        )}
-        <button className="btn primary send" disabled={!props.check.ok} onClick={props.onSend}>
-          <Send size={17} />
-          Send
-        </button>
-      </div>
     </div>
   );
 }
 
 function DrivesPage({
   accounts,
+  connecting,
+  onConnect,
+  onCancelConnect,
+  onChanged,
   onToast,
 }: {
   accounts: DriveAccount[];
+  connecting: boolean;
+  onConnect: () => void;
+  onCancelConnect: () => void;
+  onChanged: () => Promise<void>;
   onToast: (m: string) => void;
 }) {
-  const [adding, setAdding] = useState(false);
+  const disconnect = async (account: DriveAccount) => {
+    try {
+      await api.disconnectAccount(account.id);
+      await onChanged();
+      onToast(`${account.email} disconnected. Its files stay in Google Drive.`);
+    } catch (error) {
+      onToast(errorText(error));
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-head">
         <div className="grow">
           <h1>My drives</h1>
           <p className="subtitle">
-            Connect all your Google Drive and OneDrive accounts in one place.
+            All your Google Drive accounts in one place. OneDrive is coming soon.
           </p>
         </div>
-        <button className="btn primary" onClick={() => setAdding((v) => !v)}>
-          <Plus size={16} /> Add a drive
+        <button className="btn primary" onClick={onConnect} disabled={connecting}>
+          <Plus size={16} /> {connecting ? "Waiting for sign-in…" : "Connect Google Drive"}
         </button>
+        {connecting && (
+          <button className="btn" onClick={onCancelConnect}>
+            Cancel
+          </button>
+        )}
       </div>
 
-      {adding && (
-        <div className="card" style={{ padding: 18, marginBottom: 16 }}>
-          <b style={{ display: "block", marginBottom: 6 }}>Connect an account</b>
-          <p style={{ color: "var(--text-secondary)", fontSize: 13.5, marginBottom: 14 }}>
-            You will sign in on Google&apos;s or Microsoft&apos;s own page — arkDrop never
-            sees your password. Real sign-in switches on once the app is registered
-            with Google and Microsoft; until then these accounts are demos.
+      {accounts.length === 0 ? (
+        <div className="card empty">
+          <div className="icon"><HardDrive size={36} strokeWidth={1.5} /></div>
+          <b>No drives connected yet</b>
+          <p>
+            Connect your first Google Drive and it will appear here. You sign in
+            on Google&apos;s own page — arkDrop never sees your password.
           </p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button
-              className="btn"
-              onClick={() => onToast("Google sign-in will open here once registration is complete.")}
-            >
-              Connect Google Drive
-            </button>
-            <button
-              className="btn"
-              onClick={() => onToast("Microsoft sign-in will open here once registration is complete.")}
-            >
-              Connect OneDrive
-            </button>
-            <button className="btn subtle" onClick={() => setAdding(false)}>
-              Cancel
-            </button>
+        </div>
+      ) : (
+        <div className="card list-card">
+          {accounts.map((a) => (
+            <div className="list-row" key={a.id}>
+              <div className="provider-mark google" aria-hidden="true">
+                {accountInitial(a)}
+              </div>
+              <div className="grow">
+                <div className="title">{a.name}</div>
+                <div className="sub">Google Drive · {a.email}</div>
+              </div>
+              <StorageBar account={a} />
+              {a.needsReconnect && (
+                <button className="btn small" onClick={onConnect} disabled={connecting}>
+                  <RefreshCw size={14} /> Reconnect
+                </button>
+              )}
+              <button className="btn subtle small" onClick={() => void disconnect(a)}>
+                Disconnect
+              </button>
+            </div>
+          ))}
+          <div className="list-row" style={{ opacity: 0.55 }}>
+            <div className="provider-mark microsoft" aria-hidden="true">O</div>
+            <div className="grow">
+              <div className="title">
+                OneDrive <span className="badge">Coming soon</span>
+              </div>
+              <div className="sub">Microsoft accounts arrive in a later version</div>
+            </div>
           </div>
         </div>
       )}
 
-      <div className="card list-card">
-        {accounts.map((a) => (
-          <div className="list-row" key={a.id}>
-            <div className={`provider-mark ${a.provider}`} aria-hidden="true">
-              {a.provider === "google" ? "G" : "O"}
-            </div>
-            <div className="grow">
-              <div className="title">
-                {a.label}
-                {a.demo && <span className="badge">Demo</span>}
-              </div>
-              <div className="sub">
-                {a.provider === "google" ? "Google Drive" : "OneDrive"} · {a.email}
-              </div>
-            </div>
-            <StorageBar account={a} />
-            <button
-              className="btn subtle small"
-              onClick={() => onToast(`${a.label} is a demo account, so there is nothing to disconnect yet.`)}
-            >
-              Disconnect
-            </button>
-          </div>
-        ))}
-      </div>
-
       <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 16 }}>
-        Tip: give each drive a friendly name like “University” or “Family photos”
-        so you always send to the right place.
+        While arkDrop is in Google&apos;s testing mode, sign-in lasts about 7 days.
+        If an account asks to reconnect, that is why — your files are safe.
       </p>
     </div>
   );
@@ -669,7 +910,6 @@ function ActivityPage({
           <h1>Activity</h1>
           <p className="subtitle">Everything you have sent, and anything still on its way.</p>
         </div>
-        <span className="badge accent">Demo transfers</span>
       </div>
 
       {queue.length === 0 ? (
@@ -706,7 +946,8 @@ function ActivityPage({
                 {q.status === "done" && <CheckCircle2 size={15} />}
                 {q.status === "failed" && <CircleAlert size={15} />}
                 {STATUS_LABEL[q.status]}
-                {q.status === "sending" && ` · ${Math.round(q.progress * 100)}%`}
+                {(q.status === "sending" || q.status === "paused") &&
+                  ` · ${Math.round(q.progress * 100)}%`}
               </span>
               <div className="row-actions">
                 {q.status === "sending" && (
@@ -782,7 +1023,7 @@ function OrganizePage({
       <div className="card" style={{ padding: 18 }}>
         <div className="field">
           <label htmlFor="organize-prompt">
-            How should {account?.label ?? "your drive"} be organized?
+            How should {account?.name ?? "your drive"} be organized?
           </label>
           <textarea
             id="organize-prompt"
@@ -811,7 +1052,7 @@ function OrganizePage({
               className="btn"
               onClick={() => {
                 setApplied(true);
-                onToast("Demo: plan applied. In version 2 this tidies the real drive, with Undo.");
+                onToast("Preview only: in version 2 this tidies the real drive, with Undo.");
               }}
             >
               <Check size={16} /> Approve changes
@@ -822,7 +1063,7 @@ function OrganizePage({
               className="btn"
               onClick={() => {
                 setApplied(false);
-                onToast("Demo: everything put back the way it was.");
+                onToast("Preview only: everything put back the way it was.");
               }}
             >
               <RotateCcw size={16} /> Undo
@@ -848,7 +1089,7 @@ function OrganizePage({
             <ArrowRight size={22} />
           </div>
           <div className="card ba-panel">
-            <h3>{applied ? "Done (demo)" : "After — preview"}</h3>
+            <h3>{applied ? "Done (preview)" : "After — preview"}</h3>
             <ul>
               {ORGANIZE_AFTER.map((group) => (
                 <li key={group.folder} style={{ display: "block" }}>
@@ -884,23 +1125,71 @@ function OrganizePage({
 function SettingsPage({
   themeChoice,
   onTheme,
+  settings,
+  onSettingsChanged,
   onToast,
 }: {
   themeChoice: ThemeChoice;
   onTheme: (t: ThemeChoice) => void;
+  settings: SettingsView | null;
+  onSettingsChanged: () => Promise<void>;
   onToast: (m: string) => void;
 }) {
-  const [googleClientId, setGoogleClientId] = useState(
-    () => localStorage.getItem("arkdrop-google-client-id") ?? "",
-  );
-  const [microsoftClientId, setMicrosoftClientId] = useState(
-    () => localStorage.getItem("arkdrop-microsoft-client-id") ?? "",
-  );
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const save = () => {
-    localStorage.setItem("arkdrop-google-client-id", googleClientId.trim());
-    localStorage.setItem("arkdrop-microsoft-client-id", microsoftClientId.trim());
-    onToast("Settings saved on this computer.");
+  useEffect(() => {
+    if (settings) setClientId(settings.googleClientId);
+  }, [settings]);
+
+  const saveClientId = async () => {
+    try {
+      await api.saveGoogleClientId(clientId);
+      await onSettingsChanged();
+      onToast("Google app ID saved.");
+    } catch (error) {
+      onToast(errorText(error));
+    }
+  };
+
+  const saveSecret = async () => {
+    setBusy(true);
+    try {
+      await api.saveGoogleSecret(secret);
+      setSecret("");
+      await onSettingsChanged();
+      onToast("App secret saved safely in Windows Credential Manager.");
+    } catch (error) {
+      onToast(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importJson = async () => {
+    try {
+      const path = await api.pickJsonFile();
+      if (!path) return;
+      setBusy(true);
+      await api.importGoogleJson(path);
+      await onSettingsChanged();
+      onToast("Imported. The secret is saved in Windows Credential Manager.");
+    } catch (error) {
+      onToast(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearSecret = async () => {
+    try {
+      await api.clearGoogleSecret();
+      await onSettingsChanged();
+      onToast("App secret removed from this computer.");
+    } catch (error) {
+      onToast(errorText(error));
+    }
   };
 
   return (
@@ -942,45 +1231,73 @@ function SettingsPage({
         </div>
       </div>
 
-      <h2 className="section-title">Connecting real accounts</h2>
+      <h2 className="section-title">Google Drive connection</h2>
       <div className="card list-card">
         <div className="setting-row">
           <div className="grow">
             <div className="title">Google app ID</div>
             <div className="sub">
-              From your Google Cloud registration. This is a public ID, not a password.
+              arkDrop&apos;s public ID from Google. This is not a password —
+              you normally never need to change it.
             </div>
           </div>
           <div className="field">
             <input
               className="text-input"
-              value={googleClientId}
-              onChange={(e) => setGoogleClientId(e.target.value)}
-              placeholder="1234567890-abc….apps.googleusercontent.com"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
               aria-label="Google app ID"
               autoComplete="off"
               spellCheck={false}
             />
+            <div style={{ marginTop: 8 }}>
+              <button className="btn small" onClick={saveClientId}>
+                Save app ID
+              </button>
+            </div>
           </div>
         </div>
         <div className="setting-row">
           <div className="grow">
-            <div className="title">Microsoft app ID</div>
+            <div className="title">Google app secret</div>
             <div className="sub">
-              From your Microsoft app registration. Also a public ID, not a password.
+              {settings?.googleSecretSaved
+                ? "Saved in Windows Credential Manager. It is never shown again."
+                : "Paste it once, or import the JSON file downloaded from Google. It is stored only in Windows Credential Manager — never in a file, and never sent anywhere except Google."}
             </div>
           </div>
           <div className="field">
             <input
               className="text-input"
-              value={microsoftClientId}
-              onChange={(e) => setMicrosoftClientId(e.target.value)}
-              placeholder="00000000-0000-0000-0000-000000000000"
-              aria-label="Microsoft app ID"
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={settings?.googleSecretSaved ? "Saved — paste to replace" : "Paste app secret"}
+              aria-label="Google app secret"
               autoComplete="off"
               spellCheck={false}
             />
+            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              <button className="btn primary small" onClick={saveSecret} disabled={busy || !secret.trim()}>
+                Save secret
+              </button>
+              <button className="btn small" onClick={importJson} disabled={busy}>
+                Import JSON file…
+              </button>
+              {settings?.googleSecretSaved && (
+                <button className="btn subtle small" onClick={clearSecret} disabled={busy}>
+                  Remove
+                </button>
+              )}
+            </div>
           </div>
+        </div>
+        <div className="setting-row">
+          <div className="grow">
+            <div className="title">OneDrive</div>
+            <div className="sub">Microsoft accounts are coming in a later version.</div>
+          </div>
+          <span className="badge">Coming soon</span>
         </div>
         <div className="setting-row">
           <div className="grow">
@@ -1003,18 +1320,12 @@ function SettingsPage({
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
-        <button className="btn primary" onClick={save}>
-          Save settings
-        </button>
-      </div>
-
       <h2 className="section-title">About</h2>
       <div className="card list-card">
         <div className="setting-row">
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
-            <div className="title">arkDrop 0.1.1</div>
+            <div className="title">arkDrop 0.2.0</div>
             <div className="sub">
               Send files to any of your drives in one click. Part of the ARK Ecosystem.
             </div>

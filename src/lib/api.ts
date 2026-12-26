@@ -1,0 +1,126 @@
+// Bridge to the Rust core. Every call is a Tauri command; secrets never
+// pass through here except the one-time paste in Settings, which goes
+// straight into Windows Credential Manager and is never returned.
+
+import type { DriveAccount, DriveFolder } from "./core";
+
+export interface SettingsView {
+  googleClientId: string;
+  googleSecretSaved: boolean;
+}
+
+export interface FileInfo {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface UploadEvent {
+  id: string;
+  status: string;
+  sentBytes: number;
+  totalBytes: number;
+  error: string | null;
+}
+
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  return tauriInvoke<T>(command, args);
+}
+
+function mapAccount(raw: Record<string, unknown>): DriveAccount {
+  return {
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    email: String(raw.email ?? ""),
+    usedBytes: Number(raw.used_bytes ?? 0),
+    totalBytes: Number(raw.total_bytes ?? 0),
+    needsReconnect: Boolean(raw.needs_reconnect),
+  };
+}
+
+export const api = {
+  async getSettings(): Promise<SettingsView> {
+    const raw = await invoke<Record<string, unknown>>("get_settings");
+    return {
+      googleClientId: String(raw.google_client_id ?? ""),
+      googleSecretSaved: Boolean(raw.google_secret_saved),
+    };
+  },
+  saveGoogleClientId: (clientId: string) =>
+    invoke<void>("save_google_client_id", { clientId }),
+  saveGoogleSecret: (secret: string) =>
+    invoke<void>("save_google_secret", { secret }),
+  clearGoogleSecret: () => invoke<void>("clear_google_secret"),
+  importGoogleJson: (path: string) =>
+    invoke<string>("import_google_json", { path }),
+
+  async connectGoogleAccount(): Promise<DriveAccount> {
+    return mapAccount(await invoke("connect_google_account"));
+  },
+  cancelConnect: () => invoke<void>("cancel_connect"),
+  async listAccounts(): Promise<DriveAccount[]> {
+    const raw = await invoke<Record<string, unknown>[]>("list_accounts");
+    return raw.map(mapAccount);
+  },
+  disconnectAccount: (accountId: string) =>
+    invoke<void>("disconnect_account", { accountId }),
+
+  listFolders: (accountId: string) =>
+    invoke<DriveFolder[]>("list_folders", { accountId }),
+  listFolderFiles: (accountId: string, folderId: string) =>
+    invoke<string[]>("list_folder_files", { accountId, folderId }),
+  createFolder: (accountId: string, name: string) =>
+    invoke<DriveFolder>("create_folder", { accountId, name }),
+
+  statFiles: (paths: string[]) => invoke<FileInfo[]>("stat_files", { paths }),
+  startUploads: (accountId: string, folderId: string, paths: string[]) =>
+    invoke<string[]>("start_uploads", { accountId, folderId, paths }),
+  uploadControl: (id: string, action: string) =>
+    invoke<void>("upload_control", { id, action }),
+
+  async pickFiles(): Promise<string[]> {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const selected = await open({ multiple: true, directory: false });
+    if (!selected) return [];
+    return Array.isArray(selected) ? selected : [selected];
+  },
+  async pickJsonFile(): Promise<string | null> {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Google JSON", extensions: ["json"] }],
+    });
+    return typeof selected === "string" ? selected : null;
+  },
+  async onUploadProgress(handler: (event: UploadEvent) => void): Promise<() => void> {
+    const { listen } = await import("@tauri-apps/api/event");
+    const unlisten = await listen<Record<string, unknown>>(
+      "upload-progress",
+      (event) => {
+        handler({
+          id: String(event.payload.id),
+          status: String(event.payload.status),
+          sentBytes: Number(event.payload.sent_bytes ?? 0),
+          totalBytes: Number(event.payload.total_bytes ?? 0),
+          error: (event.payload.error as string | null) ?? null,
+        });
+      },
+    );
+    return unlisten;
+  },
+  async onFileDrop(handler: (paths: string[]) => void): Promise<() => void> {
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "drop") handler(event.payload.paths);
+    });
+    return unlisten;
+  },
+};
+
+export function errorText(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong. Please try again.";
+}

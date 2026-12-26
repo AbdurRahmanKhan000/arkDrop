@@ -43,9 +43,9 @@ pub fn provider_info(provider: Provider) -> ProviderInfo {
             token_endpoint: "https://oauth2.googleapis.com/token",
             api_base: "https://www.googleapis.com/drive/v3",
             scopes: &[
-                "openid",
-                "email",
                 "https://www.googleapis.com/auth/drive.file",
+                "https://www.googleapis.com/auth/userinfo.email",
+                "https://www.googleapis.com/auth/userinfo.profile",
             ],
             chunk_bytes: GOOGLE_CHUNK_BYTES,
         },
@@ -83,8 +83,12 @@ mod tests {
     #[test]
     fn google_uses_least_privilege_scope() {
         let info = provider_info(Provider::Google);
-        assert!(info.scopes.contains(&"https://www.googleapis.com/auth/drive.file"));
-        assert!(!info.scopes.contains(&"https://www.googleapis.com/auth/drive"));
+        assert!(info
+            .scopes
+            .contains(&"https://www.googleapis.com/auth/drive.file"));
+        assert!(!info
+            .scopes
+            .contains(&"https://www.googleapis.com/auth/drive"));
     }
 
     #[test]
@@ -96,8 +100,9 @@ mod tests {
 
     #[test]
     fn upload_session_urls() {
-        assert!(upload_session_url(Provider::Google, "root", "a.docx")
-            .contains("uploadType=resumable"));
+        assert!(
+            upload_session_url(Provider::Google, "root", "a.docx").contains("uploadType=resumable")
+        );
         let ms = upload_session_url(Provider::Microsoft, "ABC123", "a.docx");
         assert!(ms.contains("ABC123"));
         assert!(ms.ends_with("createUploadSession"));

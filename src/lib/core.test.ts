@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  advance,
+  accountInitial,
   fileKind,
   findDuplicates,
   formatBytes,
@@ -13,20 +13,18 @@ import {
 
 const account: DriveAccount = {
   id: "a1",
-  label: "Personal Drive",
-  provider: "google",
+  name: "Abdur Rahman",
   email: "you@example.com",
   usedBytes: 10 * 1024 ** 3,
   totalBytes: 15 * 1024 ** 3,
-  demo: true,
-  folders: ["Documents"],
+  needsReconnect: false,
 };
 
 const item = (status: QueueItem["status"], progress = 0): QueueItem => ({
   id: "q1",
   fileName: "notes.docx",
   size: 1024,
-  destination: "Personal Drive",
+  destination: "Google Drive",
   status,
   progress,
 });
@@ -69,8 +67,16 @@ describe("validateDestination", () => {
   it("accepts a destination with room", () => {
     expect(validateDestination(account, "Documents", 1024).ok).toBe(true);
   });
-  it("rejects missing account, folder, files, and overflow", () => {
+  it("accepts an account with no reported limit", () => {
+    expect(
+      validateDestination({ ...account, totalBytes: 0 }, "Documents", 10 ** 12).ok,
+    ).toBe(true);
+  });
+  it("rejects missing account, reconnect, folder, files, and overflow", () => {
     expect(validateDestination(undefined, "Documents", 1).ok).toBe(false);
+    expect(
+      validateDestination({ ...account, needsReconnect: true }, "Documents", 1).ok,
+    ).toBe(false);
     expect(validateDestination(account, " ", 1).ok).toBe(false);
     expect(validateDestination(account, "Documents", 0).ok).toBe(false);
     const overflow = validateDestination(account, "Documents", 6 * 1024 ** 3);
@@ -94,16 +100,12 @@ describe("queue transitions", () => {
     expect(transition(item("waiting"), "done").status).toBe("waiting");
     expect(transition(item("paused"), "done").status).toBe("paused");
   });
-  it("retry resets a failed item", () => {
+  it("retry keeps progress so the upload can resume", () => {
     const failed = { ...item("failed", 0.4), error: "Network lost" };
-    const retry = transition(failed, "waiting");
-    expect(retry.status).toBe("waiting");
-    expect(retry.progress).toBe(0);
+    const retry = transition(failed, "sending");
+    expect(retry.status).toBe("sending");
+    expect(retry.progress).toBe(0.4);
     expect(retry.error).toBeUndefined();
-  });
-  it("advance completes at 100% and ignores non-sending items", () => {
-    expect(advance(item("sending", 0.9), 0.2).status).toBe("done");
-    expect(advance(item("paused", 0.5), 0.2).progress).toBe(0.5);
   });
 });
 
@@ -111,5 +113,13 @@ describe("storagePercent", () => {
   it("rounds and clamps", () => {
     expect(storagePercent(account)).toBe(67);
     expect(storagePercent({ ...account, usedBytes: 99 * 1024 ** 3 })).toBe(100);
+    expect(storagePercent({ ...account, totalBytes: 0 })).toBe(0);
+  });
+});
+
+describe("accountInitial", () => {
+  it("uses the account name, falling back to email", () => {
+    expect(accountInitial(account)).toBe("A");
+    expect(accountInitial({ ...account, name: "" })).toBe("Y");
   });
 });

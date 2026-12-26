@@ -2,21 +2,23 @@
 
 **Send files to any of your drives in one click.**
 
-arkDrop is a small Windows app that connects your Google Drive and OneDrive
-accounts — personal, university, work, family — and lets you send files from
-your computer to the right drive and folder without opening a browser.
+arkDrop is a small Windows app that connects your Google Drive accounts —
+personal, university, work, family — and lets you send files from your
+computer to the right drive and folder without opening a browser.
+OneDrive support is coming in a later version.
 
-Part of the ARK Ecosystem. Current version: **0.1.1** (demo mode, see below).
+Part of the ARK Ecosystem. Current version: **0.2.0**.
 
 ## What it does
 
-- **Send files** — drag files in, choose a drive and folder, press Send.
-  No Chrome, no Drive website, no hunting for the upload button.
-- **My drives** — all your accounts in one place, with friendly names and
-  storage shown at a glance.
-- **Activity** — upload progress with pause, resume, cancel, and retry.
-  Large files upload in chunks, so a dropped connection resumes instead of
-  starting over.
+- **Send files** — drag files in (or choose them), pick a Google account
+  and folder, press Send. No Chrome, no Drive website, no hunting for
+  the upload button.
+- **My drives** — all your Google accounts in one place, with real
+  storage usage, connect another account, or disconnect.
+- **Activity** — real upload progress with pause, resume, cancel, and
+  retry. Large files upload in chunks using Google's resumable protocol,
+  so a dropped connection continues where it stopped.
 - **Organize** *(coming in version 2)* — describe how a drive should be
   tidied ("group my photos by month, give documents clear names"), review
   the plan, and approve it. Uses your own AI account key. Nothing is ever
@@ -29,23 +31,30 @@ NavigationView-style pane, Mica-like surfaces, one restrained accent colour,
 and light, dark, and system themes. Plain, familiar language throughout —
 made for everyone, not just technical people.
 
-## Honest status: demo mode
+## Google setup and privacy
 
-Version 0.1.1 ships the complete interface with clearly labelled **demo
-accounts** so the whole flow can be explored and judged. Real sign-in needs
-the app to be registered with Google and Microsoft first; the public client
-IDs then go in **Settings → Connecting real accounts**. The foundations are
-already in place and unit tested:
+arkDrop is registered with Google as a desktop app. Its public app ID is
+built in; the matching **app secret is entered once by the owner** in
+**Settings → Google app secret** (paste it, or import the JSON downloaded
+from Google Cloud). The secret and every account's refresh token are
+stored only in **Windows Credential Manager** — never in files, settings,
+logs, or this repository. Access tokens live in memory only.
 
-- OAuth 2.0 with PKCE and a loopback redirect (sign-in happens in your
-  browser; arkDrop never sees your password)
-- Least-privilege scopes (`drive.file` for Google, `Files.ReadWrite` for
-  Microsoft)
-- Resumable chunked-upload planning for both providers
-- Upload queue state machine with pause/resume/retry rules
+Sign-in happens on Google's own page in your browser (OAuth 2.0 with
+PKCE and a loopback redirect); arkDrop never sees your password. There
+is **no arkDrop server**: files go straight from your computer to Google.
 
-There is **no arkDrop server**. Files go straight from your computer to your
-drive, and account tokens belong in Windows Credential Manager.
+arkDrop requests only Google's non-sensitive `drive.file` permission
+(plus basic profile/email to label accounts). That means it can see and
+manage **only folders and files it created itself** — never your whole
+Drive. Folders you create in arkDrop appear in its folder list; other
+Drive folders do not. This is deliberate: least privilege, and no
+restricted-scope verification burden.
+
+While the Google app is in **testing mode**, only listed test users can
+sign in and sign-in lasts about **7 days**; arkDrop then asks you to
+reconnect the account. Publishing the app (with Google brand
+verification) removes that limit.
 
 ## Build from source
 
@@ -78,9 +87,9 @@ cd src-tauri && cargo test
 
 ## Roadmap
 
-- **Version 1** — real Google Drive and OneDrive connections, one-click
-  sending to any account/folder, Explorer right-click "Send with arkDrop",
-  system-tray quick drop.
+- **Version 1** — real Google Drive connections (0.2.0), OneDrive,
+  Explorer right-click "Send with arkDrop", system-tray quick drop,
+  proper installer and code signing.
 - **Version 2** — prompt-based organizing with your own AI key
   (ChatGPT, Claude, Gemini, OpenRouter), preview before applying, full undo.
 

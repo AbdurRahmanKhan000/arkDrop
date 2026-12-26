@@ -1,16 +1,163 @@
 //! arkDrop desktop core.
 //!
-//! Version 0.1.1 ships the full interface with clearly labelled demo
-//! accounts. The provider, OAuth PKCE, and upload-queue foundations below
-//! are real and unit tested; live sign-in switches on once the app is
-//! registered with Google and Microsoft and the public client IDs are
-//! entered in Settings. No credentials live in this codebase.
+//! Version 0.2.0 connects real Google Drive accounts: OAuth sign-in in
+//! the browser, refresh tokens and the client secret in Windows
+//! Credential Manager, resumable chunked uploads. OneDrive comes later.
+//! No secret is ever stored in code, files, or settings.
 
 pub mod core;
+pub mod credentials;
+pub mod google;
 pub mod oauth;
 pub mod providers;
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
+use tauri::{Emitter, Manager, State};
+
+use google::{AccountMeta, AccountView, DriveFolder, UploadControl};
+
+// --------------------------------------------------------------- state
+
+struct CachedToken {
+    access_token: String,
+    expires_at: Instant,
+}
+
+struct UploadJob {
+    account_id: String,
+    folder_id: String,
+    path: PathBuf,
+    file_name: String,
+    session: Option<String>,
+    control: Arc<AtomicU8>, // 0 run, 1 pause, 2 cancel
+    running: bool,
+}
+
+#[derive(Default)]
+struct AppState {
+    tokens: Mutex<HashMap<String, CachedToken>>,
+    jobs: Mutex<HashMap<String, UploadJob>>,
+    connect_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    job_counter: Mutex<u64>,
+}
+
+// ------------------------------------------------------------ settings
+
+fn config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("settings.json"))
+}
+
+/// The public Google client ID (not a secret). Stored in a plain
+/// settings file so it can be edited; defaults to arkDrop's own ID.
+fn load_client_id(app: &tauri::AppHandle) -> String {
+    if let Some(path) = config_path(app) {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(id) = value["google_client_id"].as_str() {
+                    if !id.trim().is_empty() {
+                        return id.trim().to_string();
+                    }
+                }
+            }
+        }
+    }
+    google::DEFAULT_CLIENT_ID.to_string()
+}
+
+fn save_client_id(app: &tauri::AppHandle, client_id: &str) -> Result<(), String> {
+    let path = config_path(app).ok_or("Could not find the settings folder.")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|_| "Could not create the settings folder.".to_string())?;
+    }
+    let text = serde_json::json!({ "google_client_id": client_id }).to_string();
+    std::fs::write(&path, text).map_err(|_| "Could not save settings.".to_string())
+}
+
+fn client_secret() -> Result<String, String> {
+    credentials::get(credentials::GOOGLE_SECRET_KEY).ok_or_else(|| {
+        "Add the Google app secret in Settings first — paste it once, or \
+         import the JSON file you downloaded from Google."
+            .to_string()
+    })
+}
+
+// ------------------------------------------------------------- accounts
+
+fn load_accounts() -> Vec<AccountMeta> {
+    credentials::get(credentials::ACCOUNTS_INDEX_KEY)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_accounts(accounts: &[AccountMeta]) -> Result<(), String> {
+    let text = serde_json::to_string(accounts).unwrap_or_else(|_| "[]".into());
+    credentials::set(credentials::ACCOUNTS_INDEX_KEY, &text)
+}
+
+/// A valid access token for an account, refreshing when needed.
+/// Access tokens live in memory only.
+fn access_token(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    account_id: &str,
+) -> Result<String, String> {
+    {
+        let tokens = state.tokens.lock().unwrap();
+        if let Some(cached) = tokens.get(account_id) {
+            if cached.expires_at > Instant::now() + Duration::from_secs(60) {
+                return Ok(cached.access_token.clone());
+            }
+        }
+    }
+    let refresh = credentials::get(&credentials::refresh_token_key(account_id))
+        .ok_or_else(|| "This account is not connected. Please connect it again.".to_string())?;
+    let client = google::http_client()?;
+    let tokens =
+        google::refresh_access_token(&client, &load_client_id(app), &client_secret()?, &refresh)?;
+    if let Some(new_refresh) = &tokens.refresh_token {
+        let _ = credentials::set(&credentials::refresh_token_key(account_id), new_refresh);
+    }
+    let ttl = tokens.expires_in.unwrap_or(3600).max(60);
+    state.tokens.lock().unwrap().insert(
+        account_id.to_string(),
+        CachedToken {
+            access_token: tokens.access_token.clone(),
+            expires_at: Instant::now() + Duration::from_secs(ttl),
+        },
+    );
+    Ok(tokens.access_token)
+}
+
+/// Run a Drive call; on an expired-token error, refresh once and retry.
+fn with_token<T>(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    account_id: &str,
+    call: impl Fn(&reqwest::blocking::Client, &str) -> Result<T, String>,
+) -> Result<T, String> {
+    let client = google::http_client()?;
+    let token = access_token(app, state, account_id)?;
+    match call(&client, &token) {
+        Err(message) if message.contains("reconnect") => {
+            state.tokens.lock().unwrap().remove(account_id);
+            let token = access_token(app, state, account_id)?;
+            call(&client, &token)
+        }
+        other => other,
+    }
+}
+
+// -------------------------------------------------------------- commands
 
 #[derive(Serialize)]
 struct AppInfo {
@@ -24,7 +171,431 @@ fn app_info() -> AppInfo {
     AppInfo {
         name: "arkDrop",
         version: env!("CARGO_PKG_VERSION"),
-        demo_mode: true,
+        demo_mode: false,
+    }
+}
+
+#[derive(Serialize)]
+struct SettingsView {
+    google_client_id: String,
+    google_secret_saved: bool,
+}
+
+#[tauri::command]
+fn get_settings(app: tauri::AppHandle) -> SettingsView {
+    SettingsView {
+        google_client_id: load_client_id(&app),
+        google_secret_saved: credentials::get(credentials::GOOGLE_SECRET_KEY).is_some(),
+    }
+}
+
+#[tauri::command]
+fn save_google_client_id(app: tauri::AppHandle, client_id: String) -> Result<(), String> {
+    let trimmed = client_id.trim();
+    if trimmed.is_empty() {
+        return Err("The Google app ID cannot be empty.".into());
+    }
+    save_client_id(&app, trimmed)
+}
+
+#[tauri::command]
+fn save_google_secret(secret: String) -> Result<(), String> {
+    let trimmed = secret.trim();
+    if trimmed.is_empty() {
+        return Err("Paste the Google app secret first.".into());
+    }
+    credentials::set(credentials::GOOGLE_SECRET_KEY, trimmed)
+}
+
+#[tauri::command]
+fn clear_google_secret() {
+    credentials::delete(credentials::GOOGLE_SECRET_KEY);
+}
+
+/// Import the JSON downloaded from Google Cloud. The secret goes
+/// straight into Credential Manager and is never returned to the UI.
+#[tauri::command]
+fn import_google_json(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let text =
+        std::fs::read_to_string(&path).map_err(|_| "Could not read that file.".to_string())?;
+    let (client_id, secret) = google::parse_client_json(&text)?;
+    credentials::set(credentials::GOOGLE_SECRET_KEY, &secret)?;
+    save_client_id(&app, &client_id)?;
+    Ok(client_id)
+}
+
+#[tauri::command]
+async fn connect_google_account(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AccountView, String> {
+    let client_id = load_client_id(&app);
+    let secret = client_secret()?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.connect_cancel.lock().unwrap() = Some(cancel.clone());
+
+    let cancel_for_task = cancel.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        google::connect_account(&client_id, &secret, &cancel_for_task)
+    })
+    .await
+    .map_err(|_| "Sign-in stopped unexpectedly. Please try again.".to_string())?;
+    *state.connect_cancel.lock().unwrap() = None;
+    let (meta, tokens) = result?;
+
+    let refresh = tokens
+        .refresh_token
+        .clone()
+        .ok_or("Google did not provide long-term access. Please try again.")?;
+    credentials::set(&credentials::refresh_token_key(&meta.id), &refresh)?;
+    let mut accounts = load_accounts();
+    accounts.retain(|a| a.id != meta.id);
+    accounts.push(meta.clone());
+    save_accounts(&accounts)?;
+
+    let ttl = tokens.expires_in.unwrap_or(3600).max(60);
+    state.tokens.lock().unwrap().insert(
+        meta.id.clone(),
+        CachedToken {
+            access_token: tokens.access_token,
+            expires_at: Instant::now() + Duration::from_secs(ttl),
+        },
+    );
+    account_view(&app, &state, &meta)
+}
+
+#[tauri::command]
+fn cancel_connect(state: State<'_, AppState>) {
+    if let Some(cancel) = state.connect_cancel.lock().unwrap().as_ref() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+fn account_view(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    meta: &AccountMeta,
+) -> Result<AccountView, String> {
+    match with_token(app, state, &meta.id, |client, token| {
+        google::fetch_quota(client, token)
+    }) {
+        Ok((used, total)) => Ok(AccountView {
+            id: meta.id.clone(),
+            name: meta.name.clone(),
+            email: meta.email.clone(),
+            used_bytes: used,
+            total_bytes: total,
+            needs_reconnect: false,
+        }),
+        Err(_) => Ok(AccountView {
+            id: meta.id.clone(),
+            name: meta.name.clone(),
+            email: meta.email.clone(),
+            used_bytes: 0,
+            total_bytes: 0,
+            needs_reconnect: true,
+        }),
+    }
+}
+
+#[tauri::command]
+async fn list_accounts(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountView>, String> {
+    let metas = load_accounts();
+    let mut views = Vec::new();
+    for meta in &metas {
+        views.push(account_view(&app, &state, meta)?);
+    }
+    Ok(views)
+}
+
+#[tauri::command]
+async fn disconnect_account(state: State<'_, AppState>, account_id: String) -> Result<(), String> {
+    if let Some(refresh) = credentials::get(&credentials::refresh_token_key(&account_id)) {
+        if let Ok(client) = google::http_client() {
+            google::revoke_token(&client, &refresh);
+        }
+    }
+    credentials::delete(&credentials::refresh_token_key(&account_id));
+    state.tokens.lock().unwrap().remove(&account_id);
+    let mut accounts = load_accounts();
+    accounts.retain(|a| a.id != account_id);
+    save_accounts(&accounts)
+}
+
+#[tauri::command]
+async fn list_folders(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<Vec<DriveFolder>, String> {
+    with_token(&app, &state, &account_id, |client, token| {
+        google::list_folders(client, token)
+    })
+}
+
+#[tauri::command]
+async fn list_folder_files(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_id: String,
+) -> Result<Vec<String>, String> {
+    with_token(&app, &state, &account_id, |client, token| {
+        google::list_folder_file_names(client, token, &folder_id)
+    })
+}
+
+#[tauri::command]
+async fn create_folder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    name: String,
+) -> Result<DriveFolder, String> {
+    let trimmed = name.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Give the folder a name first.".into());
+    }
+    with_token(&app, &state, &account_id, |client, token| {
+        google::create_folder(client, token, &trimmed)
+    })
+}
+
+#[derive(Serialize)]
+struct FileInfo {
+    path: String,
+    name: String,
+    size: u64,
+}
+
+#[tauri::command]
+fn stat_files(paths: Vec<String>) -> Vec<FileInfo> {
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let meta = std::fs::metadata(&path).ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let name = Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            Some(FileInfo {
+                path,
+                name,
+                size: meta.len(),
+            })
+        })
+        .collect()
+}
+
+// --------------------------------------------------------------- uploads
+
+#[derive(Clone, Serialize)]
+struct UploadEvent {
+    id: String,
+    status: String, // sending | paused | done | failed | cancelled
+    sent_bytes: u64,
+    total_bytes: u64,
+    error: Option<String>,
+}
+
+fn emit(app: &tauri::AppHandle, event: UploadEvent) {
+    let _ = app.emit("upload-progress", event);
+}
+
+#[tauri::command]
+fn start_uploads(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_id: String,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    for path in paths {
+        let file_name = Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or("One of those files could not be read.")?;
+        let id = {
+            let mut counter = state.job_counter.lock().unwrap();
+            *counter += 1;
+            format!("upload-{}-{}", std::process::id(), *counter)
+        };
+        state.jobs.lock().unwrap().insert(
+            id.clone(),
+            UploadJob {
+                account_id: account_id.clone(),
+                folder_id: folder_id.clone(),
+                path: PathBuf::from(path),
+                file_name,
+                session: None,
+                control: Arc::new(AtomicU8::new(0)),
+                running: false,
+            },
+        );
+        ids.push(id.clone());
+        spawn_upload(app.clone(), id);
+    }
+    Ok(ids)
+}
+
+fn spawn_upload(app: tauri::AppHandle, id: String) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let (account_id, folder_id, path, file_name, control, mut session) = {
+            let mut jobs = state.jobs.lock().unwrap();
+            match jobs.get_mut(&id) {
+                Some(job) if !job.running => {
+                    job.running = true;
+                    job.control.store(0, Ordering::SeqCst);
+                    (
+                        job.account_id.clone(),
+                        job.folder_id.clone(),
+                        job.path.clone(),
+                        job.file_name.clone(),
+                        job.control.clone(),
+                        job.session.clone(),
+                    )
+                }
+                _ => return,
+            }
+        };
+        let total = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        emit(
+            &app,
+            UploadEvent {
+                id: id.clone(),
+                status: "sending".into(),
+                sent_bytes: 0,
+                total_bytes: total,
+                error: None,
+            },
+        );
+
+        let control_fn = || match control.load(Ordering::SeqCst) {
+            1 => UploadControl::Pause,
+            2 => UploadControl::Cancel,
+            _ => UploadControl::Run,
+        };
+        let app_for_progress = app.clone();
+        let id_for_progress = id.clone();
+        let progress = move |sent: u64, total: u64| {
+            emit(
+                &app_for_progress,
+                UploadEvent {
+                    id: id_for_progress.clone(),
+                    status: "sending".into(),
+                    sent_bytes: sent,
+                    total_bytes: total,
+                    error: None,
+                },
+            );
+        };
+
+        let run =
+            |token: &str, session: &mut Option<String>| -> Result<google::UploadOutcome, String> {
+                let client = google::http_client()?;
+                google::upload_file(
+                    &client,
+                    token,
+                    &path,
+                    &file_name,
+                    &folder_id,
+                    session,
+                    &control_fn,
+                    &progress,
+                )
+            };
+
+        let result = match access_token(&app, &state, &account_id) {
+            Ok(token) => match run(&token, &mut session) {
+                Err(message) if message.contains("reconnect") => {
+                    // Refresh once, then resume the same session.
+                    state.tokens.lock().unwrap().remove(&account_id);
+                    match access_token(&app, &state, &account_id) {
+                        Ok(token) => run(&token, &mut session),
+                        Err(e) => Err(e),
+                    }
+                }
+                other => other,
+            },
+            Err(e) => Err(e),
+        };
+
+        {
+            let mut jobs = state.jobs.lock().unwrap();
+            if let Some(job) = jobs.get_mut(&id) {
+                job.running = false;
+                job.session = session;
+            }
+        }
+        match result {
+            Ok(_) => emit(
+                &app,
+                UploadEvent {
+                    id,
+                    status: "done".into(),
+                    sent_bytes: total,
+                    total_bytes: total,
+                    error: None,
+                },
+            ),
+            Err(message) if message == "cancelled" => emit(
+                &app,
+                UploadEvent {
+                    id,
+                    status: "cancelled".into(),
+                    sent_bytes: 0,
+                    total_bytes: total,
+                    error: None,
+                },
+            ),
+            Err(message) => emit(
+                &app,
+                UploadEvent {
+                    id,
+                    status: "failed".into(),
+                    sent_bytes: 0,
+                    total_bytes: total,
+                    error: Some(message),
+                },
+            ),
+        }
+    });
+}
+
+#[tauri::command]
+fn upload_control(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+) -> Result<(), String> {
+    match action.as_str() {
+        "pause" | "resume" | "cancel" => {
+            let jobs = state.jobs.lock().unwrap();
+            let job = jobs.get(&id).ok_or("That upload is no longer active.")?;
+            job.control.store(
+                match action.as_str() {
+                    "pause" => 1,
+                    "cancel" => 2,
+                    _ => 0,
+                },
+                Ordering::SeqCst,
+            );
+            Ok(())
+        }
+        "retry" => {
+            spawn_upload(app, id);
+            Ok(())
+        }
+        _ => Err("Unknown upload action.".into()),
     }
 }
 
@@ -55,8 +626,25 @@ fn provider_details(provider: String) -> Result<providers::ProviderInfo, String>
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
+            get_settings,
+            save_google_client_id,
+            save_google_secret,
+            clear_google_secret,
+            import_google_json,
+            connect_google_account,
+            cancel_connect,
+            list_accounts,
+            disconnect_account,
+            list_folders,
+            list_folder_files,
+            create_folder,
+            stat_files,
+            start_uploads,
+            upload_control,
             check_destination,
             provider_details
         ])

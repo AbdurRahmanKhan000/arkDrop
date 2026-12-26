@@ -1,6 +1,6 @@
 [package]
 name = "arkdrop"
-version = "0.1.1"
+version = "0.2.0"
 description = "arkDrop — send files to any of your drives in one click"
 authors = ["Abdur Rahman Khan"]
 edition = "2021"
@@ -22,10 +22,24 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 base64 = "0.22"
+getrandom = "0.2"
+open = "5"
+mime_guess = "2"
+
+# Windows: TLS through Schannel (built into Windows), secrets in
+# Windows Credential Manager.
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+keyring = { version = "3", features = ["windows-native"] }
+
+# Development/tests on other platforms: rustls, in-memory secret store.
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [profile.release]
 panic = "abort"

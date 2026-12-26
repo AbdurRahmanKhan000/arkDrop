@@ -1,21 +1,23 @@
 // Core, framework-free logic for arkDrop. Kept pure so it can be unit
 // tested without the UI, and mirrored by the Rust core in src-tauri.
 
-export type Provider = "google" | "microsoft";
-
 export interface DriveAccount {
   id: string;
-  label: string;
-  provider: Provider;
+  name: string;
   email: string;
   usedBytes: number;
-  totalBytes: number;
-  demo: boolean;
-  folders: string[];
+  totalBytes: number; // 0 = no limit reported by Google
+  needsReconnect: boolean;
+}
+
+export interface DriveFolder {
+  id: string;
+  name: string;
 }
 
 export interface PickedFile {
   id: string;
+  path: string;
   name: string;
   size: number;
   kind: FileKind;
@@ -103,21 +105,25 @@ export interface DestinationCheck {
   reason?: string;
 }
 
-/** A destination is usable only with an account, a folder, and room to spare. */
+/** A destination is usable only with a connected account, a folder, and room. */
 export function validateDestination(
   account: DriveAccount | undefined,
   folder: string,
   totalFileBytes: number,
 ): DestinationCheck {
-  if (!account) return { ok: false, reason: "Choose a drive first." };
+  if (!account) return { ok: false, reason: "Connect a Google Drive first." };
+  if (account.needsReconnect)
+    return { ok: false, reason: "This account needs reconnecting first." };
   if (!folder.trim()) return { ok: false, reason: "Choose a folder first." };
   if (totalFileBytes <= 0) return { ok: false, reason: "Add at least one file." };
-  const free = account.totalBytes - account.usedBytes;
-  if (totalFileBytes > free) {
-    return {
-      ok: false,
-      reason: `Not enough space on ${account.label}. ${formatBytes(free)} free, ${formatBytes(totalFileBytes)} needed.`,
-    };
+  if (account.totalBytes > 0) {
+    const free = account.totalBytes - account.usedBytes;
+    if (totalFileBytes > free) {
+      return {
+        ok: false,
+        reason: `Not enough space on ${account.name}. ${formatBytes(free)} free, ${formatBytes(totalFileBytes)} needed.`,
+      };
+    }
   }
   return { ok: true };
 }
@@ -129,25 +135,25 @@ export function transition(item: QueueItem, next: QueueStatus): QueueItem {
     sending: ["paused", "done", "failed", "cancelled"],
     paused: ["sending", "cancelled"],
     done: [],
-    failed: ["waiting", "cancelled"],
-    cancelled: ["waiting"],
+    failed: ["waiting", "sending", "cancelled"],
+    cancelled: ["waiting", "sending"],
   };
   if (!allowed[item.status].includes(next)) return item;
-  const progress =
-    next === "done" ? 1 : next === "waiting" ? 0 : item.progress;
-  return { ...item, status: next, progress, error: next === "waiting" ? undefined : item.error };
-}
-
-/** Advance a sending item by a fraction; reaching 1 completes it. */
-export function advance(item: QueueItem, fraction: number): QueueItem {
-  if (item.status !== "sending") return item;
-  const progress = Math.min(1, Math.max(0, item.progress + fraction));
-  return progress >= 1
-    ? { ...item, progress: 1, status: "done" }
-    : { ...item, progress };
+  const progress = next === "done" ? 1 : item.progress;
+  return {
+    ...item,
+    status: next,
+    progress,
+    error: next === "sending" || next === "waiting" ? undefined : item.error,
+  };
 }
 
 export function storagePercent(account: DriveAccount): number {
   if (account.totalBytes <= 0) return 0;
   return Math.min(100, Math.round((account.usedBytes / account.totalBytes) * 100));
+}
+
+export function accountInitial(account: DriveAccount): string {
+  const source = account.name.trim() || account.email.trim();
+  return source ? source[0].toUpperCase() : "G";
 }

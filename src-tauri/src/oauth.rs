@@ -3,8 +3,8 @@
 //! The sign-in page opens in the user's normal browser; Google/Microsoft
 //! redirect back to a temporary loopback address on this computer
 //! (`http://127.0.0.1:<port>`). arkDrop never sees the user's password.
-//! Only a public client ID is needed — there is no client secret to hide
-//! in a desktop app, and PKCE is what protects the exchange.
+//! PKCE protects the exchange; Google's desktop client secret is entered
+//! by the owner once and kept in Windows Credential Manager.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
