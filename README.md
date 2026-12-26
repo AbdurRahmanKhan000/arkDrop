@@ -7,7 +7,7 @@ personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
 OneDrive support is coming in a later version.
 
-Part of the ARK Ecosystem. Current version: **0.2.0**.
+Part of the ARK Ecosystem. Current version: **0.3.0**.
 
 ## What it does
 
@@ -46,10 +46,23 @@ is **no arkDrop server**: files go straight from your computer to Google.
 
 arkDrop requests only Google's non-sensitive `drive.file` permission
 (plus basic profile/email to label accounts). That means it can see and
-manage **only folders and files it created itself** — never your whole
-Drive. Folders you create in arkDrop appear in its folder list; other
-Drive folders do not. This is deliberate: least privilege, and no
-restricted-scope verification burden.
+manage **only folders and files it created itself, plus existing folders
+you explicitly add** — never your whole Drive. This is deliberate: least
+privilege, and no restricted-scope verification burden.
+
+### Adding existing folders (Google Picker)
+
+On the Send screen, **New folder** creates a fresh folder in Drive, and
+**Add existing folder** opens Google Picker in your browser so you can
+grant arkDrop access to a folder that already exists (for example a
+semester folder). Added folders are marked "Existing", stay in the list
+per account across restarts, and can be removed from arkDrop at any time
+(the folder itself is never touched). Only the folder ID and name are
+stored locally.
+
+One-time setup for the app owner: in Google Cloud console, open
+**APIs & Services → Library**, enable the **Google Picker API** in the
+arkDrop project, and wait a minute before first use.
 
 While the Google app is in **testing mode**, only listed test users can
 sign in and sign-in lasts about **7 days**; arkDrop then asks you to
@@ -87,7 +100,8 @@ cd src-tauri && cargo test
 
 ## Roadmap
 
-- **Version 1** — real Google Drive connections (0.2.0), OneDrive,
+- **Version 1** — real Google Drive connections (0.2.0), existing
+  folders via Google Picker (0.3.0), OneDrive,
   Explorer right-click "Send with arkDrop", system-tray quick drop,
   proper installer and code signing.
 - **Version 2** — prompt-based organizing with your own AI key

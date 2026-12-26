@@ -123,3 +123,34 @@ describe("accountInitial", () => {
     expect(accountInitial({ ...account, name: "" })).toBe("Y");
   });
 });
+
+import { mergeFolders, storageLabel } from "./core";
+
+describe("mergeFolders", () => {
+  it("dedupes by ID, first occurrence wins", () => {
+    const merged = mergeFolders(
+      [{ id: "root", name: "My Drive", source: "root" }, { id: "1", name: "Mine", source: "app" }],
+      [{ id: "1", name: "Mine", source: "existing" }, { id: "2", name: "Semester 3", source: "existing" }],
+    );
+    expect(merged.map((f) => f.id)).toEqual(["root", "1", "2"]);
+    expect(merged[1].source).toBe("app");
+    expect(merged[2].source).toBe("existing");
+  });
+  it("keeps a newly created folder beside existing folders", () => {
+    // Regression: New folder creation must coexist with Picker folders.
+    const merged = mergeFolders(
+      [{ id: "root", name: "My Drive", source: "root" }, { id: "old", name: "Old", source: "existing" }],
+      [{ id: "new", name: "Semester 4", source: "app" }],
+    );
+    expect(merged.map((f) => f.name)).toEqual(["My Drive", "Old", "Semester 4"]);
+  });
+});
+
+describe("storageLabel", () => {
+  it("shows used of total", () => {
+    expect(storageLabel(account)).toBe("10 GB of 15 GB used");
+  });
+  it("handles unlimited accounts", () => {
+    expect(storageLabel({ ...account, totalBytes: 0 })).toBe("10 GB used");
+  });
+});

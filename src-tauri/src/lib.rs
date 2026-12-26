@@ -1,8 +1,9 @@
 //! arkDrop desktop core.
 //!
-//! Version 0.2.0 connects real Google Drive accounts: OAuth sign-in in
+//! Version 0.3.0 connects real Google Drive accounts: OAuth sign-in in
 //! the browser, refresh tokens and the client secret in Windows
-//! Credential Manager, resumable chunked uploads. OneDrive comes later.
+//! Credential Manager, resumable chunked uploads, plus Google Picker to add existing folders.
+//! OneDrive comes later.
 //! No secret is ever stored in code, files, or settings.
 
 pub mod core;
@@ -45,6 +46,7 @@ struct AppState {
     jobs: Mutex<HashMap<String, UploadJob>>,
     connect_cancel: Mutex<Option<Arc<AtomicBool>>>,
     job_counter: Mutex<u64>,
+    active_uploads: Mutex<usize>,
 }
 
 // ------------------------------------------------------------ settings
@@ -73,14 +75,59 @@ fn load_client_id(app: &tauri::AppHandle) -> String {
     google::DEFAULT_CLIENT_ID.to_string()
 }
 
-fn save_client_id(app: &tauri::AppHandle, client_id: &str) -> Result<(), String> {
+fn load_settings(app: &tauri::AppHandle) -> serde_json::Value {
+    config_path(app)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+fn save_settings(app: &tauri::AppHandle, value: &serde_json::Value) -> Result<(), String> {
     let path = config_path(app).ok_or("Could not find the settings folder.")?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|_| "Could not create the settings folder.".to_string())?;
     }
-    let text = serde_json::json!({ "google_client_id": client_id }).to_string();
-    std::fs::write(&path, text).map_err(|_| "Could not save settings.".to_string())
+    std::fs::write(&path, value.to_string()).map_err(|_| "Could not save settings.".to_string())
+}
+
+fn save_client_id(app: &tauri::AppHandle, client_id: &str) -> Result<(), String> {
+    let mut settings = load_settings(app);
+    settings["google_client_id"] = serde_json::json!(client_id);
+    save_settings(app, &settings)
+}
+
+/// Existing folders the user added through Google Picker, per account.
+/// Only folder IDs and names live in the settings file — no tokens.
+fn load_granted_folders(app: &tauri::AppHandle, account_id: &str) -> Vec<DriveFolder> {
+    let settings = load_settings(app);
+    settings["granted_folders"][account_id]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| serde_json::from_value::<DriveFolder>(item.clone()).ok())
+                .map(|mut folder| {
+                    folder.source = "existing".into();
+                    folder
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_granted_folders(
+    app: &tauri::AppHandle,
+    account_id: &str,
+    folders: &[DriveFolder],
+) -> Result<(), String> {
+    let mut settings = load_settings(app);
+    if !settings["granted_folders"].is_object() {
+        settings["granted_folders"] = serde_json::json!({});
+    }
+    settings["granted_folders"][account_id] = serde_json::to_value(folders)
+        .map_err(|_| "Could not save the folder list.".to_string())?;
+    save_settings(app, &settings)
 }
 
 fn client_secret() -> Result<String, String> {
@@ -312,7 +359,7 @@ async fn list_accounts(
 }
 
 #[tauri::command]
-async fn disconnect_account(state: State<'_, AppState>, account_id: String) -> Result<(), String> {
+async fn disconnect_account(app: tauri::AppHandle, state: State<'_, AppState>, account_id: String) -> Result<(), String> {
     if let Some(refresh) = credentials::get(&credentials::refresh_token_key(&account_id)) {
         if let Ok(client) = google::http_client() {
             google::revoke_token(&client, &refresh);
@@ -320,6 +367,7 @@ async fn disconnect_account(state: State<'_, AppState>, account_id: String) -> R
     }
     credentials::delete(&credentials::refresh_token_key(&account_id));
     state.tokens.lock().unwrap().remove(&account_id);
+    let _ = save_granted_folders(&app, &account_id, &[]);
     let mut accounts = load_accounts();
     accounts.retain(|a| a.id != account_id);
     save_accounts(&accounts)
@@ -331,9 +379,57 @@ async fn list_folders(
     state: State<'_, AppState>,
     account_id: String,
 ) -> Result<Vec<DriveFolder>, String> {
-    with_token(&app, &state, &account_id, |client, token| {
+    let app_folders = with_token(&app, &state, &account_id, |client, token| {
         google::list_folders(client, token)
+    })?;
+    let granted = load_granted_folders(&app, &account_id);
+    Ok(google::merge_folders(vec![app_folders, granted]))
+}
+
+/// Open Google Picker so the user can add existing folders from this
+/// account. Granted folders persist per account in the settings file.
+#[tauri::command]
+async fn pick_existing_folders(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<Vec<DriveFolder>, String> {
+    let account = load_accounts()
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or("This account is not connected. Please connect it again.")?;
+    let client_id = load_client_id(&app);
+    let secret = client_secret()?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.connect_cancel.lock().unwrap() = Some(cancel.clone());
+    let cancel_for_task = cancel.clone();
+    let email = account.email.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        google::pick_existing_folders(&client_id, &secret, &email, &cancel_for_task)
     })
+    .await
+    .map_err(|_| "Adding a folder stopped unexpectedly. Please try again.".to_string())?;
+    *state.connect_cancel.lock().unwrap() = None;
+    let picked = result?;
+    let existing = load_granted_folders(&app, &account_id);
+    let merged = google::merge_folders(vec![existing, picked.clone()]);
+    save_granted_folders(&app, &account_id, &merged)?;
+    Ok(picked)
+}
+
+/// Forget a Picker-added folder locally. The folder itself stays in
+/// Google Drive untouched.
+#[tauri::command]
+fn remove_granted_folder(
+    app: tauri::AppHandle,
+    account_id: String,
+    folder_id: String,
+) -> Result<(), String> {
+    let remaining: Vec<DriveFolder> = load_granted_folders(&app, &account_id)
+        .into_iter()
+        .filter(|f| f.id != folder_id)
+        .collect();
+    save_granted_folders(&app, &account_id, &remaining)
 }
 
 #[tauri::command]
@@ -466,6 +562,26 @@ fn spawn_upload(app: tauri::AppHandle, id: String) {
                 _ => return,
             }
         };
+        // At most 3 uploads at once; the rest wait their turn.
+        loop {
+            if control.load(Ordering::SeqCst) == 2 {
+                let mut jobs = state.jobs.lock().unwrap();
+                if let Some(job) = jobs.get_mut(&id) {
+                    job.running = false;
+                }
+                let total = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                emit(&app, UploadEvent { id: id.clone(), status: "cancelled".into(), sent_bytes: 0, total_bytes: total, error: None });
+                return;
+            }
+            {
+                let mut active = state.active_uploads.lock().unwrap();
+                if *active < 3 {
+                    *active += 1;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let total = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         emit(
             &app,
@@ -534,6 +650,10 @@ fn spawn_upload(app: tauri::AppHandle, id: String) {
                 job.running = false;
                 job.session = session;
             }
+        }
+        {
+            let mut active = state.active_uploads.lock().unwrap();
+            *active = active.saturating_sub(1);
         }
         match result {
             Ok(_) => emit(
@@ -640,6 +760,8 @@ pub fn run() {
             list_accounts,
             disconnect_account,
             list_folders,
+            pick_existing_folders,
+            remove_granted_folder,
             list_folder_files,
             create_folder,
             stat_files,

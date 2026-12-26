@@ -13,6 +13,31 @@ export interface DriveAccount {
 export interface DriveFolder {
   id: string;
   name: string;
+  /** "app" = created by arkDrop, "existing" = added via Google Picker, "root" = My Drive. */
+  source?: "app" | "existing" | "root";
+}
+
+/** Merge folder lists, de-duplicated by ID (first occurrence wins). */
+export function mergeFolders(...lists: DriveFolder[][]): DriveFolder[] {
+  const seen = new Set<string>();
+  const out: DriveFolder[] = [];
+  for (const list of lists) {
+    for (const folder of list) {
+      if (!seen.has(folder.id)) {
+        seen.add(folder.id);
+        out.push(folder);
+      }
+    }
+  }
+  return out;
+}
+
+/** Plain storage line for a destination card. */
+export function storageLabel(account: DriveAccount): string {
+  if (account.totalBytes > 0) {
+    return `${formatBytes(account.usedBytes)} of ${formatBytes(account.totalBytes)} used`;
+  }
+  return `${formatBytes(account.usedBytes)} used`;
 }
 
 export interface PickedFile {

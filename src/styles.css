@@ -361,3 +361,18 @@ input, select, textarea { font-family: inherit; }
 .folder-create { display: inline-flex; gap: 8px; align-items: center; }
 .folder-create .text-input { width: 200px; min-height: 32px; }
 .dest-card:disabled { opacity: 0.6; cursor: default; }
+
+.chip-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.chip-tag {
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+  padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.chip-remove {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border: none; border-radius: 50%;
+  background: transparent; color: var(--text-secondary, inherit);
+  cursor: pointer; opacity: .65;
+}
+.chip-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }

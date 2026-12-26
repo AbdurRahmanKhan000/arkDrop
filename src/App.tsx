@@ -37,6 +37,8 @@ import {
   fileKind,
   findDuplicates,
   formatBytes,
+  mergeFolders,
+  storageLabel,
   storagePercent,
   transition,
   validateDestination,
@@ -51,7 +53,7 @@ import { api, errorText, type SettingsView } from "./lib/api";
 type Page = "send" | "drives" | "activity" | "organize" | "settings";
 type ThemeChoice = "system" | "light" | "dark";
 
-const ROOT_FOLDER: DriveFolder = { id: "root", name: "My Drive (main folder)" };
+const ROOT_FOLDER: DriveFolder = { id: "root", name: "My Drive (main folder)", source: "root" };
 
 function kindIcon(kind: FileKind) {
   const props = { size: 18, strokeWidth: 1.8 };
@@ -248,7 +250,7 @@ export default function App() {
       .listFolders(account.id)
       .then((list) => {
         if (cancelled) return;
-        setFolders([ROOT_FOLDER, ...list]);
+        setFolders(mergeFolders([ROOT_FOLDER], list));
         setFolderId((current) =>
           current === "root" || list.some((f) => f.id === current) ? current : "root",
         );
@@ -506,7 +508,7 @@ function StorageBar({ account }: { account: DriveAccount }) {
   if (account.totalBytes <= 0) {
     return (
       <div className="storage">
-        <div className="caption">{formatBytes(account.usedBytes)} used</div>
+        <div className="caption">{storageLabel(account)}</div>
       </div>
     );
   }
@@ -519,9 +521,7 @@ function StorageBar({ account }: { account: DriveAccount }) {
           style={{ width: `${percent}%` }}
         />
       </div>
-      <div className="caption">
-        {formatBytes(account.usedBytes)} of {formatBytes(account.totalBytes)} used
-      </div>
+      <div className="caption">{storageLabel(account)}</div>
     </div>
   );
 }
@@ -553,13 +553,14 @@ function SendPage(props: SendPageProps) {
   const [dragging, setDragging] = useState(false);
   const [newFolderName, setNewFolderName] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [addingExisting, setAddingExisting] = useState(false);
 
   const createFolder = async () => {
     if (!account || newFolderName === null) return;
     setCreatingFolder(true);
     try {
       const created = await api.createFolder(account.id, newFolderName);
-      props.onFoldersChanged([...props.folders, created]);
+      props.onFoldersChanged(mergeFolders(props.folders, [created]));
       props.onChooseFolder(created.id);
       setNewFolderName(null);
       props.onToast(`Folder "${created.name}" created in ${account.name}.`);
@@ -567,6 +568,42 @@ function SendPage(props: SendPageProps) {
       props.onToast(errorText(error));
     } finally {
       setCreatingFolder(false);
+    }
+  };
+
+  const addExistingFolder = async () => {
+    if (!account) return;
+    setAddingExisting(true);
+    try {
+      const picked = await api.pickExistingFolders(account.id);
+      if (picked.length > 0) {
+        props.onFoldersChanged(mergeFolders(props.folders, picked));
+        props.onChooseFolder(picked[0].id);
+        props.onToast(
+          picked.length === 1
+            ? `Folder "${picked[0].name}" added from ${account.name}.`
+            : `${picked.length} folders added from ${account.name}.`,
+        );
+      }
+    } catch (error) {
+      props.onToast(errorText(error));
+    } finally {
+      setAddingExisting(false);
+    }
+  };
+
+  const removeExistingFolder = async (folder: DriveFolder) => {
+    if (!account) return;
+    try {
+      await api.removeGrantedFolder(account.id, folder.id);
+      const remaining = props.folders.filter((f) => f.id !== folder.id);
+      props.onFoldersChanged(remaining);
+      if (props.folder.id === folder.id) props.onChooseFolder("root");
+      props.onToast(
+        `"${folder.name}" removed from arkDrop. The folder itself is untouched in Google Drive.`,
+      );
+    } catch (error) {
+      props.onToast(errorText(error));
     }
   };
 
@@ -588,7 +625,7 @@ function SendPage(props: SendPageProps) {
           <p>
             Sign in once on Google&apos;s own page, and you can send files here
             in one click. arkDrop never sees your password, and it can only
-            touch folders and files it creates itself.
+            touch folders it creates and existing folders you add.
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 18 }}>
             <button className="btn primary send" onClick={props.onConnect} disabled={props.connecting}>
@@ -655,15 +692,30 @@ function SendPage(props: SendPageProps) {
               <h2 className="section-title">Folder in {account.name}</h2>
               <div className="folder-row">
                 {props.folders.map((f) => (
-                  <button
-                    key={f.id}
-                    className={`chip${props.folder.id === f.id ? " selected" : ""}`}
-                    onClick={() => props.onChooseFolder(f.id)}
-                    aria-pressed={props.folder.id === f.id}
-                  >
-                    <Folder size={15} />
-                    {f.name}
-                  </button>
+                  <span key={f.id} className="chip-wrap">
+                    <button
+                      className={`chip${props.folder.id === f.id ? " selected" : ""}`}
+                      onClick={() => props.onChooseFolder(f.id)}
+                      aria-pressed={props.folder.id === f.id}
+                      title={f.source === "existing" ? "Existing folder you added" : undefined}
+                    >
+                      <Folder size={15} />
+                      {f.name}
+                      {f.source === "existing" && (
+                        <span className="chip-tag">Existing</span>
+                      )}
+                    </button>
+                    {f.source === "existing" && (
+                      <button
+                        className="chip-remove"
+                        aria-label={`Remove ${f.name} from arkDrop`}
+                        title="Remove from arkDrop (folder stays in Drive)"
+                        onClick={() => void removeExistingFolder(f)}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </span>
                 ))}
                 {newFolderName === null ? (
                   <button className="chip" onClick={() => setNewFolderName("")}>
@@ -695,11 +747,24 @@ function SendPage(props: SendPageProps) {
                     </button>
                   </span>
                 )}
+                <button
+                  className="chip"
+                  onClick={() => void addExistingFolder()}
+                  disabled={addingExisting}
+                >
+                  <Plus size={15} />
+                  {addingExisting ? "Waiting for Google Picker…" : "Add existing folder"}
+                </button>
+                {addingExisting && (
+                  <button className="btn subtle small" onClick={props.onCancelConnect}>
+                    Cancel
+                  </button>
+                )}
               </div>
               <p className="hint" style={{ marginTop: 8 }}>
-                For your privacy, Google only lets arkDrop see folders it created
-                itself — not your whole Drive. Create a folder here once, and it
-                will always appear in this list.
+                For your privacy, arkDrop can only see folders it created itself
+                plus existing folders you add here — never your whole Drive.
+                New folders and added folders stay in this list.
               </p>
             </>
           )}
@@ -1325,7 +1390,7 @@ function SettingsPage({
         <div className="setting-row">
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
-            <div className="title">arkDrop 0.2.0</div>
+            <div className="title">arkDrop 0.3.0</div>
             <div className="sub">
               Send files to any of your drives in one click. Part of the ARK Ecosystem.
             </div>

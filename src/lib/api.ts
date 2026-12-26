@@ -28,6 +28,14 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
   return tauriInvoke<T>(command, args);
 }
 
+function mapFolder(raw: Record<string, unknown>): DriveFolder {
+  return {
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    source: raw.source === "existing" ? "existing" : "app",
+  };
+}
+
 function mapAccount(raw: Record<string, unknown>): DriveAccount {
   return {
     id: String(raw.id),
@@ -66,12 +74,25 @@ export const api = {
   disconnectAccount: (accountId: string) =>
     invoke<void>("disconnect_account", { accountId }),
 
-  listFolders: (accountId: string) =>
-    invoke<DriveFolder[]>("list_folders", { accountId }),
+  async listFolders(accountId: string): Promise<DriveFolder[]> {
+    const raw = await invoke<Record<string, unknown>[]>("list_folders", { accountId });
+    return raw.map(mapFolder);
+  },
+  async pickExistingFolders(accountId: string): Promise<DriveFolder[]> {
+    const raw = await invoke<Record<string, unknown>[]>("pick_existing_folders", {
+      accountId,
+    });
+    return raw.map(mapFolder);
+  },
+  removeGrantedFolder: (accountId: string, folderId: string) =>
+    invoke<void>("remove_granted_folder", { accountId, folderId }),
   listFolderFiles: (accountId: string, folderId: string) =>
     invoke<string[]>("list_folder_files", { accountId, folderId }),
-  createFolder: (accountId: string, name: string) =>
-    invoke<DriveFolder>("create_folder", { accountId, name }),
+  async createFolder(accountId: string, name: string): Promise<DriveFolder> {
+    return mapFolder(
+      await invoke<Record<string, unknown>>("create_folder", { accountId, name }),
+    );
+  },
 
   statFiles: (paths: string[]) => invoke<FileInfo[]>("stat_files", { paths }),
   startUploads: (accountId: string, folderId: string, paths: string[]) =>
