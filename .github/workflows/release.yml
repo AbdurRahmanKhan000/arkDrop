@@ -63,6 +63,9 @@ jobs:
           }
           Write-Host "Google secret is configured (value not shown)."
 
+      - name: Generate app icons
+        run: npx tauri icon public/logo.svg -o src-tauri/icons
+
       - name: Build NSIS installer
         env:
           ARKDROP_GOOGLE_CLIENT_SECRET: ${{ secrets.ARKDROP_GOOGLE_CLIENT_SECRET }}
