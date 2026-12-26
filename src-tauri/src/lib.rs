@@ -1,6 +1,6 @@
 //! arkDrop desktop core.
 //!
-//! Version 0.4.0 connects real Google Drive accounts: OAuth sign-in in
+//! Version 0.5.0 connects real Google Drive accounts: OAuth sign-in in
 //! the browser, refresh tokens in Windows Credential Manager, resumable
 //! chunked uploads, plus Google Picker to add existing folders.
 //! OneDrive comes later.
@@ -774,6 +774,8 @@ fn provider_details(provider: String) -> Result<providers::ProviderInfo, String>
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             app_info,

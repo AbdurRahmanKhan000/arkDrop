@@ -7,7 +7,7 @@ personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
 OneDrive support is coming in a later version.
 
-Part of the ARK Ecosystem. Current version: **0.4.0** (installer build; first public release after a fresh-install test).
+Part of the ARK Ecosystem. Current version: **0.5.0** (first public release: NSIS installer with in-app auto-update).
 
 ## What it does
 
@@ -102,28 +102,72 @@ Rust core tests:
 cd src-tauri && cargo test
 ```
 
-## Installer and releases
+## Installer, releases and auto-update
 
 The Windows installer is an NSIS setup file (per-user install, no admin
 rights needed, WebView2 downloaded automatically if missing). It is
 built by GitHub Actions on a Windows runner — see
-[`.github/workflows/release.yml`](.github/workflows/release.yml):
+[`.github/workflows/release.yml`](.github/workflows/release.yml).
 
-1. **One-time setup (owner only):** in this repository go to
-   **Settings → Secrets and variables → Actions → New repository
-   secret**, name it exactly `ARKDROP_GOOGLE_CLIENT_SECRET`, and paste
-   the Google desktop client secret as the value. The secret lives only
-   in GitHub's encrypted secret store; it is never committed, printed in
-   logs, or shared in chat. If it is ever exposed, rotate the client in
-   Google Cloud and update the secret.
-2. **Test build:** **Actions → Build Windows installer → Run workflow**.
-   When it finishes, download the `arkDrop-windows-installer` artifact
-   and test the installer on a real Windows PC.
-3. **Release:** push a version tag (for example `v0.4.0`). The workflow
-   builds the installer and creates a **draft** GitHub Release with it
-   attached. Review the draft, write the release notes, then press
-   **Publish release**. The website Download button points at the latest
-   published release.
+arkDrop updates itself from GitHub Releases: a few seconds after it
+starts it quietly checks
+`https://github.com/AbdurRahmanKhan000/arkDrop/releases/latest/download/latest.json`.
+If a newer version exists it shows a banner — nothing downloads or
+installs until the user clicks **Update now**. The downloaded installer
+is verified against the updater public key in
+`src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) before it runs,
+and accounts/settings are preserved across updates. **Settings →
+Updates** also has a manual **Check for updates** button.
+
+### One-time owner setup
+
+1. **Google secret:** repository **Settings → Secrets and variables →
+   Actions → New repository secret**, name
+   `ARKDROP_GOOGLE_CLIENT_SECRET`, value = the Google desktop client
+   secret. It lives only in GitHub's encrypted secret store; never
+   committed, printed, or shared in chat.
+2. **Updater signing key:** on your own PC, in a clone of this repo, run
+
+   ```powershell
+   npx tauri signer generate -w "$env:USERPROFILE\.tauri\arkdrop.key"
+   ```
+
+   This creates `arkdrop.key` (private — keep it safe, never commit or
+   share it) and `arkdrop.key.pub` (public). Then:
+   - Add repository secret `TAURI_SIGNING_PRIVATE_KEY` with the
+     **contents** of `arkdrop.key` as the value. If you set a password
+     during generation, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+     with that password.
+   - Paste the contents of `arkdrop.key.pub` into
+     `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, replacing
+     the `REPLACE_WITH_ARKDROP_UPDATER_PUBLIC_KEY` placeholder. The
+     public key is safe to commit — it only verifies updates. The
+     workflow refuses to build while the placeholder is still there.
+
+   If the private key is ever lost, existing installs can no longer be
+   auto-updated (users would reinstall manually once with a build
+   carrying a new public key). If it is ever exposed, generate a new
+   key pair immediately and ship a manual-download release with the new
+   public key.
+
+### Building and releasing
+
+1. **Test build:** **Actions → Build Windows installer → Run workflow**.
+   Download the `arkDrop-windows-installer` artifact (setup `.exe`,
+   its updater signature `.exe.sig`, and `latest.json`) and test on a
+   real Windows PC.
+2. **Release:** bump the version everywhere (`package.json`,
+   `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `APP_VERSION`
+   in `src/App.tsx`), push, then push a matching tag (for example
+   `v0.5.0`). The workflow builds the signed installer, generates
+   `latest.json`, and creates a **draft** GitHub Release with the
+   setup `.exe` and `latest.json` attached. Review the draft, write
+   the release notes, then press **Publish release**. Installed copies
+   of arkDrop see the update from then on; the website Download button
+   points at the latest published release.
+3. **Proving the update flow:** install the published version, then
+   release the next patch (for example `v0.5.1`) and confirm the older
+   install offers, downloads, installs and restarts into it.
 
 Until code signing is in place, Windows SmartScreen may warn on first
 run — choose **More info → Run anyway**.
@@ -141,7 +185,7 @@ The site source lives in [`docs/`](docs/) and is published with GitHub Pages.
 - **Version 1** — real Google Drive connections (0.2.0), existing
   folders via Google Picker (0.3.0), OneDrive,
   Explorer right-click "Send with arkDrop", system-tray quick drop,
-  and code signing. (Proper NSIS installer: 0.4.0.)
+  and code signing. (Proper NSIS installer: 0.4.0; in-app auto-update: 0.5.0.)
 - **Version 2** — prompt-based organizing with your own AI key
   (ChatGPT, Claude, Gemini, OpenRouter), preview before applying, full undo.
 

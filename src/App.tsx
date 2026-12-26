@@ -49,6 +49,16 @@ import {
   type QueueItem,
 } from "./lib/core";
 import { api, errorText, type SettingsView } from "./lib/api";
+import {
+  checkForUpdate,
+  friendlyUpdateError,
+  restartApp,
+  INITIAL_UPDATE_STATE,
+  type AvailableUpdate,
+  type UpdateState,
+} from "./lib/update";
+
+export const APP_VERSION = "0.5.0";
 
 type Page = "send" | "drives" | "activity" | "organize" | "settings";
 type ThemeChoice = "system" | "light" | "dark";
@@ -117,6 +127,8 @@ export default function App() {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateState>(INITIAL_UPDATE_STATE);
+  const availableUpdate = useRef<AvailableUpdate | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const account = accounts.find((a) => a.id === accountId);
@@ -159,6 +171,64 @@ export default function App() {
     void refreshAccounts();
     void refreshSettings();
   }, [refreshAccounts, refreshSettings]);
+
+  const runUpdateCheck = useCallback(async (silent: boolean) => {
+    setUpdate((current) =>
+      current.phase === "downloading" || current.phase === "ready"
+        ? current
+        : { phase: "checking" },
+    );
+    try {
+      const found = await checkForUpdate();
+      if (found) {
+        await availableUpdate.current?.close().catch(() => undefined);
+        availableUpdate.current = found;
+        setUpdate({ phase: "available", version: found.version });
+      } else {
+        setUpdate({ phase: "up-to-date", message: "You're up to date." });
+      }
+    } catch {
+      // A silent startup check never bothers the user; a manual check
+      // from Settings explains in plain words.
+      setUpdate(
+        silent
+          ? INITIAL_UPDATE_STATE
+          : { phase: "error", message: friendlyUpdateError("check") },
+      );
+    }
+  }, []);
+
+  // Quiet check shortly after startup. Never downloads or installs
+  // anything by itself — it only shows the banner below.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void runUpdateCheck(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [runUpdateCheck]);
+
+  const installUpdate = useCallback(async () => {
+    const found = availableUpdate.current;
+    if (!found) return;
+    setUpdate({ phase: "downloading", version: found.version, percent: 0 });
+    try {
+      await found.downloadAndInstall((percent) =>
+        setUpdate({ phase: "downloading", version: found.version, percent }),
+      );
+      availableUpdate.current = null;
+      setUpdate({
+        phase: "ready",
+        version: found.version,
+        message: `arkDrop ${found.version} is installed. Restart to finish.`,
+      });
+    } catch {
+      setUpdate({ phase: "error", message: friendlyUpdateError("install") });
+    }
+  }, []);
+
+  const dismissUpdate = useCallback(() => {
+    void availableUpdate.current?.close().catch(() => undefined);
+    availableUpdate.current = null;
+    setUpdate(INITIAL_UPDATE_STATE);
+  }, []);
 
   // Real upload progress from the Rust core.
   useEffect(() => {
@@ -435,6 +505,56 @@ export default function App() {
         </nav>
 
         <main className="content">
+          {(update.phase === "available" ||
+            update.phase === "downloading" ||
+            update.phase === "ready") && (
+            <div className="update-banner" role="status">
+              <RefreshCw size={18} className="update-icon" />
+              <div className="grow">
+                {update.phase === "available" && (
+                  <>
+                    <b>arkDrop {update.version} is available</b>
+                    <span>A newer version is ready. Your accounts and settings stay as they are.</span>
+                  </>
+                )}
+                {update.phase === "downloading" && (
+                  <>
+                    <b>
+                      Downloading arkDrop {update.version}
+                      {update.percent !== undefined ? ` — ${update.percent}%` : "…"}
+                    </b>
+                    <div className="progress" aria-hidden="true">
+                      <div className="fill" style={{ width: `${update.percent ?? 0}%` }} />
+                    </div>
+                  </>
+                )}
+                {update.phase === "ready" && (
+                  <>
+                    <b>arkDrop {update.version} is installed</b>
+                    <span>Restart arkDrop to start using the new version.</span>
+                  </>
+                )}
+              </div>
+              {update.phase === "available" && (
+                <>
+                  <button className="btn primary small" onClick={() => void installUpdate()}>
+                    Update now
+                  </button>
+                  <button className="btn subtle small" onClick={dismissUpdate}>
+                    Later
+                  </button>
+                </>
+              )}
+              {update.phase === "ready" && (
+                <button
+                  className="btn primary small"
+                  onClick={() => void restartApp().catch(() => undefined)}
+                >
+                  Restart now
+                </button>
+              )}
+            </div>
+          )}
           {page === "send" && (
             <SendPage
               accounts={accounts}
@@ -477,6 +597,9 @@ export default function App() {
           {page === "organize" && <OrganizePage account={account} onToast={showToast} />}
           {page === "settings" && (
             <SettingsPage
+              update={update}
+              onCheckForUpdates={() => void runUpdateCheck(false)}
+              onInstallUpdate={() => void installUpdate()}
               themeChoice={themeChoice}
               onTheme={setThemeChoice}
               settings={settings}
@@ -1188,12 +1311,18 @@ function OrganizePage({
 }
 
 function SettingsPage({
+  update,
+  onCheckForUpdates,
+  onInstallUpdate,
   themeChoice,
   onTheme,
   settings,
   onSettingsChanged,
   onToast,
 }: {
+  update: UpdateState;
+  onCheckForUpdates: () => void;
+  onInstallUpdate: () => void;
   themeChoice: ThemeChoice;
   onTheme: (t: ThemeChoice) => void;
   settings: SettingsView | null;
@@ -1389,12 +1518,52 @@ function SettingsPage({
         </div>
       </div>
 
+      <h2 className="section-title">Updates</h2>
+      <div className="card list-card">
+        <div className="setting-row">
+          <RefreshCw size={18} color="var(--text-secondary)" />
+          <div className="grow">
+            <div className="title">arkDrop {APP_VERSION}</div>
+            <div className="sub">
+              {update.phase === "checking"
+                ? "Checking for updates…"
+                : update.phase === "available"
+                  ? `arkDrop ${update.version} is available.`
+                  : update.phase === "downloading"
+                    ? `Downloading arkDrop ${update.version}${update.percent !== undefined ? ` — ${update.percent}%` : "…"}`
+                    : (update.message ??
+                      "arkDrop checks quietly after it starts. Updates install only when you choose.")}
+            </div>
+          </div>
+          {update.phase === "available" ? (
+            <button className="btn primary small" onClick={onInstallUpdate}>
+              Update now
+            </button>
+          ) : update.phase === "ready" ? (
+            <button
+              className="btn primary small"
+              onClick={() => void restartApp().catch(() => undefined)}
+            >
+              Restart now
+            </button>
+          ) : (
+            <button
+              className="btn small"
+              onClick={onCheckForUpdates}
+              disabled={update.phase === "checking" || update.phase === "downloading"}
+            >
+              Check for updates
+            </button>
+          )}
+        </div>
+      </div>
+
       <h2 className="section-title">About</h2>
       <div className="card list-card">
         <div className="setting-row">
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
-            <div className="title">arkDrop 0.4.0</div>
+            <div className="title">arkDrop {APP_VERSION}</div>
             <div className="sub">
               Send files to any of your drives in one click. Part of the ARK Ecosystem.
             </div>

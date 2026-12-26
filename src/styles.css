@@ -376,3 +376,17 @@ input, select, textarea { font-family: inherit; }
   cursor: pointer; opacity: .65;
 }
 .chip-remove:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* ---------- Update banner ---------- */
+.update-banner {
+  display: flex; align-items: center; gap: 14px;
+  max-width: 880px; margin: 20px auto 0; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.update-banner .update-icon { color: var(--accent); flex: none; }
+.update-banner .grow { flex: 1; min-width: 0; }
+.update-banner b { display: block; font-size: 14px; font-weight: 600; }
+.update-banner span { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 1px; }
+.update-banner .progress { max-width: 420px; }
