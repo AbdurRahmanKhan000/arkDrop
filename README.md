@@ -98,6 +98,14 @@ Rust core tests:
 cd src-tauri && cargo test
 ```
 
+## Website and privacy
+
+- Website: https://abdurrahmankhan000.github.io/arkDrop/
+- Privacy policy: https://abdurrahmankhan000.github.io/arkDrop/privacy.html
+- Terms of use: https://abdurrahmankhan000.github.io/arkDrop/terms.html
+
+The site source lives in [`docs/`](docs/) and is published with GitHub Pages.
+
 ## Roadmap
 
 - **Version 1** — real Google Drive connections (0.2.0), existing

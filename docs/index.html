@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arkDrop — Send files to your Google Drive in one click</title>
+<meta name="description" content="arkDrop is a small Windows app that sends files from your computer to your Google Drive accounts in one click, without opening Drive in a browser.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="logo.svg" alt="">arkDrop</a>
+    <nav class="main" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/AbdurRahmanKhan000/arkDrop">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Send files to your Google Drive in one click</h1>
+        <p class="lead">arkDrop is a small Windows app. Drag your files in, choose
+        which Google account and folder they go to, and press Send — no need to
+        open Drive in a browser.</p>
+        <a class="btn primary" href="https://github.com/AbdurRahmanKhan000/arkDrop/releases">Download for Windows</a>
+        <a class="btn secondary" href="https://github.com/AbdurRahmanKhan000/arkDrop">View the source code</a>
+        <p class="note">arkDrop is an early version and free to use. Because it is
+        new, Windows may show a SmartScreen warning the first time you run it —
+        choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+        OneDrive support is coming in a later version.</p>
+      </div>
+
+      <div class="window" aria-hidden="true">
+        <div class="titlebar"><img src="logo.svg" alt="">arkDrop<span class="controls">— ▢ ✕</span></div>
+        <div class="body">
+          <p class="step">1. Where should they go?</p>
+          <div class="account">
+            <div class="name">University account ✓</div>
+            <div class="sub">Google Drive</div>
+            <div class="meter"><span></span></div>
+            <div class="sub">1.8 GB of 15 GB used</div>
+          </div>
+          <div class="chips">
+            <span class="chip">My Drive (main folder)</span>
+            <span class="chip selected">Semester 3<span class="tag">Existing</span></span>
+            <span class="chip">+ New folder</span>
+            <span class="chip">+ Add existing folder</span>
+          </div>
+          <p class="step">2. Which files?</p>
+          <div class="drop"><strong>Drag your files here</strong>Documents, photos, videos — anything on this computer.</div>
+          <div class="sendrow"><span class="send">Send</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="block alt" id="features">
+    <div class="wrap">
+      <h2>Simple on purpose</h2>
+      <p class="sub">arkDrop does one job well: getting files from your computer
+      into the right Drive, quickly. It uses plain words and looks like the
+      Windows apps you already know.</p>
+      <div class="grid">
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 6"/><path d="M18.5 14.7c1.6.8 2.5 2.5 2.5 5.3"/></svg></div>
+          <h3>All your Google accounts</h3>
+          <p>Personal, university, work, family — connect them all and pick the
+          right one each time you send. Each account shows its real storage usage.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+          <h3>Your folders, your choice</h3>
+          <p>Create a new folder from arkDrop, or add a folder that already exists
+          in your Drive. arkDrop can only see folders it created and folders you
+          add yourself — never your whole Drive.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/></svg></div>
+          <h3>Large files, handled calmly</h3>
+          <p>Drag and drop, then watch real progress. Pause, resume, cancel, or
+          retry. If your connection drops, a large upload continues where it
+          stopped instead of starting again.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h3>Private by design</h3>
+          <p>There is no arkDrop server. Your files go straight from your computer
+          to Google. Sign-in happens on Google's own page, and arkDrop never sees
+          your password.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+          <h3>Keys stay on your computer</h3>
+          <p>Your sign-in tokens are stored in Windows Credential Manager, the
+          safe place Windows provides. They never leave your computer.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg></div>
+          <h3>Open source</h3>
+          <p>arkDrop's code is public under the Apache-2.0 licence. Anyone can read
+          exactly what it does with their files — nothing is hidden.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="sub">Three steps, every time.</p>
+      <div class="steps">
+        <div class="step-card">
+          <div class="num">1</div>
+          <h3>Connect your Google account</h3>
+          <p>Click Connect and sign in on Google's own page in your browser.
+          arkDrop never sees your password.</p>
+        </div>
+        <div class="step-card">
+          <div class="num">2</div>
+          <h3>Choose the folder</h3>
+          <p>Pick a folder arkDrop created, add an existing folder from your
+          Drive, or make a new one on the spot.</p>
+        </div>
+        <div class="step-card">
+          <div class="num">3</div>
+          <h3>Drag, drop, Send</h3>
+          <p>Drop your files in and press Send. They upload directly to Google,
+          with progress you can pause and resume.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt">
+    <div class="wrap">
+      <h2>Your files stay yours</h2>
+      <ul class="privacy-points">
+        <li>arkDrop asks Google for the smallest permission that can do the job:
+        it can only manage files and folders it created, plus folders you
+        explicitly add.</li>
+        <li>Files travel directly from your computer to Google. No arkDrop
+        server receives, stores, or sees them.</li>
+        <li>No advertising, no tracking, no selling of data. arkDrop collects
+        nothing about you.</li>
+        <li>You can disconnect an account in arkDrop at any time, or remove
+        arkDrop's access from your Google account settings.</li>
+      </ul>
+      <p><a href="privacy.html">Read the full privacy policy</a></p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <h2>Coming later</h2>
+      <p class="sub">OneDrive accounts, a right-click “Send with arkDrop” menu in
+      File Explorer, and an Organize feature that tidies a drive from your
+      instructions — using your own AI account key, always with a preview and
+      undo. These are not in the current version.</p>
+      <h2>Help and feedback</h2>
+      <p class="sub">Found a problem, or have an idea? Please open an issue on
+      <a href="https://github.com/AbdurRahmanKhan000/arkDrop/issues">GitHub</a>,
+      or write to <a href="mailto:arkmfk27@gmail.com">arkmfk27@gmail.com</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>arkDrop by Abdur Rahman Khan · Part of the ARK Ecosystem</span>
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a href="https://github.com/AbdurRahmanKhan000/arkDrop">GitHub</a>
+      <a href="https://github.com/AbdurRahmanKhan000/arkDrop/issues">Support</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="arkDrop">
+  <!-- arkDrop mark: a droplet carrying an upward arrow.
+       Flat geometry, two colours, recognisable at 16px and in monochrome. -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0F6CBD"/>
+  <path fill="#FFFFFF" d="M32 10c1.2 0 2.3.7 2.9 1.8l8.6 15.4c3.9 7 3.2 15.6-1.9 21.5C38.4 52.6 35.4 54 32 54s-6.4-1.4-9.6-5.3c-5.1-5.9-5.8-14.5-1.9-21.5l8.6-15.4C29.7 10.7 30.8 10 32 10z"/>
+  <path fill="#0F6CBD" d="M32 26.5l7.5 7.5h-4.7v11h-5.6V34h-4.7z"/>
+</svg>
