@@ -1014,7 +1014,7 @@ function SettingsPage({
         <div className="setting-row">
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
-            <div className="title">arkDrop 0.1.0</div>
+            <div className="title">arkDrop 0.1.1</div>
             <div className="sub">
               Send files to any of your drives in one click. Part of the ARK Ecosystem.
             </div>

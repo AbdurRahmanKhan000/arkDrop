@@ -1,9 +1,17 @@
 [package]
 name = "arkdrop"
-version = "0.1.0"
+version = "0.1.1"
 description = "arkDrop — send files to any of your drives in one click"
 authors = ["Abdur Rahman Khan"]
 edition = "2021"
+
+# Production builds MUST enable custom-protocol (it is on by default) so the
+# frontend in ../dist is embedded into the exe. Without it, a plain
+# `cargo build` produces a dev binary that loads http://localhost:1420 and
+# fails on any PC without the dev server running.
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
 
 [lib]
 name = "arkdrop_lib"

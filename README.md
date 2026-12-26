@@ -6,7 +6,7 @@ arkDrop is a small Windows app that connects your Google Drive and OneDrive
 accounts — personal, university, work, family — and lets you send files from
 your computer to the right drive and folder without opening a browser.
 
-Part of the ARK Ecosystem. Current version: **0.1.0** (demo mode, see below).
+Part of the ARK Ecosystem. Current version: **0.1.1** (demo mode, see below).
 
 ## What it does
 
@@ -31,7 +31,7 @@ made for everyone, not just technical people.
 
 ## Honest status: demo mode
 
-Version 0.1.0 ships the complete interface with clearly labelled **demo
+Version 0.1.1 ships the complete interface with clearly labelled **demo
 accounts** so the whole flow can be explored and judged. Real sign-in needs
 the app to be registered with Google and Microsoft first; the public client
 IDs then go in **Settings → Connecting real accounts**. The foundations are
@@ -60,6 +60,15 @@ npm run build                     # type-check + build the interface
 npm run tauri dev                 # run the desktop app
 npm run tauri build               # build the Windows installer (.exe)
 ```
+
+> **Production exe warning:** always build the release exe with
+> `npm run tauri build`, or with Cargo's default features enabled
+> (`custom-protocol`, see `src-tauri/Cargo.toml`) after `npm run build`.
+> The `custom-protocol` feature embeds the interface from `dist/` into the
+> exe. A plain `cargo build` with default features disabled produces a
+> *development* binary that tries to load `http://localhost:1420` and shows
+> "localhost refused to connect" on any computer without the dev server.
+> (That exact mistake shipped in 0.1.0 and was fixed in 0.1.1.)
 
 Rust core tests:
 

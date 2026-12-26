@@ -1,6 +1,6 @@
 //! arkDrop desktop core.
 //!
-//! Version 0.1.0 ships the full interface with clearly labelled demo
+//! Version 0.1.1 ships the full interface with clearly labelled demo
 //! accounts. The provider, OAuth PKCE, and upload-queue foundations below
 //! are real and unit tested; live sign-in switches on once the app is
 //! registered with Google and Microsoft and the public client IDs are
