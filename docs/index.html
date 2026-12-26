@@ -19,7 +19,7 @@
       <a href="#screenshots">Screenshots</a>
       <a href="#ecosystem">ARK Ecosystem</a>
       <a href="privacy.html">Privacy</a>
-      <a class="nav-cta" href="https://github.com/AbdurRahmanKhan000/arkDrop/releases/latest">Download</a>
+      <a class="nav-cta" href="https://github.com/AbdurRahmanKhan000/arkDrop/releases/download/v0.5.0/arkDrop_0.5.0_x64-setup.exe" data-download>Download</a>
     </nav>
   </div>
 </header>
@@ -32,7 +32,7 @@
         <h1>Your files.<br>Your Drive.<br><span class="accent">One click.</span></h1>
         <p class="lead">Drag files in, pick the account and folder, press Send. No browser, no Drive website.</p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/AbdurRahmanKhan000/arkDrop/releases/latest">Download for Windows</a>
+          <a class="btn primary" href="https://github.com/AbdurRahmanKhan000/arkDrop/releases/download/v0.5.0/arkDrop_0.5.0_x64-setup.exe" data-download>Download for Windows</a>
           <a class="btn secondary" href="https://github.com/AbdurRahmanKhan000/arkDrop">GitHub</a>
         </div>
         <p class="note">Free · Windows 10/11 · 2 MB</p>
@@ -257,6 +257,16 @@
   function closeLb(){ lb.hidden = true; document.body.style.overflow = ''; }
   lb.addEventListener('click', closeLb);
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !lb.hidden) closeLb(); });
+
+  // Direct download: resolve newest installer so button starts download, never lands on release page
+  fetch('https://api.github.com/repos/AbdurRahmanKhan000/arkDrop/releases/latest')
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(rel){
+      if (!rel || !rel.assets) return;
+      var asset = rel.assets.filter(function(a){ return /arkDrop_.*_x64-setup\.exe$/.test(a.name); })[0];
+      if (asset) document.querySelectorAll('[data-download]').forEach(function(a){ a.href = asset.browser_download_url; });
+    })
+    .catch(function(){ /* keep direct fallback href */ });
 })();
 </script>
 </body>
