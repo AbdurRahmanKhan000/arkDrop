@@ -103,7 +103,10 @@ impl QueueStatus {
 
 /// Chunk size for resumable uploads. Google requires multiples of 256 KB;
 /// Microsoft Graph accepts ranges up to 60 MiB and recommends 5-10 MiB.
-pub const GOOGLE_CHUNK_BYTES: u64 = 8 * 1024 * 1024;
+pub const GOOGLE_CHUNK_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Files uploading side by side; the rest wait their turn.
+pub const MAX_PARALLEL_UPLOADS: usize = 5;
 pub const MICROSOFT_CHUNK_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Split a file size into (offset, length) upload ranges.
@@ -205,7 +208,7 @@ mod tests {
     #[test]
     fn chunking_covers_the_whole_file() {
         let ranges = chunk_ranges(25 * 1024 * 1024, GOOGLE_CHUNK_BYTES);
-        assert_eq!(ranges.len(), 4);
+        assert_eq!(ranges.len(), 2);
         assert_eq!(
             ranges.iter().map(|(_, len)| len).sum::<u64>(),
             25 * 1024 * 1024
@@ -214,5 +217,7 @@ mod tests {
         assert!(chunk_ranges(0, GOOGLE_CHUNK_BYTES).is_empty());
         // Google chunk sizes must stay a multiple of 256 KB.
         assert_eq!(GOOGLE_CHUNK_BYTES % (256 * 1024), 0);
+        assert_eq!(GOOGLE_CHUNK_BYTES, 16 * 1024 * 1024);
+        assert_eq!(MAX_PARALLEL_UPLOADS, 5);
     }
 }

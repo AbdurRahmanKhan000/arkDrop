@@ -60,6 +60,8 @@ export const api = {
   },
   saveGoogleClientId: (clientId: string) =>
     invoke<void>("save_google_client_id", { clientId }),
+  openExternalLink: (url: string) =>
+    invoke<void>("open_external_link", { url }),
   saveGoogleSecret: (secret: string) =>
     invoke<void>("save_google_secret", { secret }),
   clearGoogleSecret: () => invoke<void>("clear_google_secret"),

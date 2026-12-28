@@ -389,3 +389,8 @@ input, select, textarea { font-family: inherit; }
 .update-banner b { display: block; font-size: 14px; font-weight: 600; }
 .update-banner span { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 1px; }
 .update-banner .progress { max-width: 420px; }
+
+.row-button { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.row-button:last-child { border-bottom: none; }
+.row-button:hover { background: var(--surface-hover, var(--surface)); }
+.back-button { margin-bottom: 14px; }

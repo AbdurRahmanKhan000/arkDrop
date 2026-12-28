@@ -7,7 +7,7 @@ personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
 arkDrop is for Google Drive.
 
-Part of the ARK Ecosystem. Current version: **0.5.1** (Google Drive only; first public release was 0.5.0, NSIS installer with in-app auto-update).
+Part of the ARK Ecosystem. Current version: **0.5.2** (Google Drive only; first public release was 0.5.0, NSIS installer with in-app auto-update).
 
 ## What it does
 
@@ -17,7 +17,7 @@ Part of the ARK Ecosystem. Current version: **0.5.1** (Google Drive only; first 
 - **My drives** — all your Google accounts in one place, with real
   storage usage, connect another account, or disconnect.
 - **Activity** — real upload progress with pause, resume, cancel, and
-  retry. Large files upload in chunks using Google's resumable protocol,
+  retry. Up to five files send at the same time. Large files upload in chunks using Google's resumable protocol,
   so a dropped connection continues where it stopped.
 - **Organize** *(coming in version 2)* — describe how a drive should be
   tidied ("group my photos by month, give documents clear names"), review

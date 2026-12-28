@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
   Archive,
   ArrowRight,
   Check,
@@ -8,6 +9,9 @@ import {
   ChevronRight,
   CircleAlert,
   CloudUpload,
+  ExternalLink,
+  Globe,
+  Mail,
   File,
   FileAudio,
   FileImage,
@@ -58,9 +62,9 @@ import {
   type UpdateState,
 } from "./lib/update";
 
-export const APP_VERSION = "0.5.1";
+export const APP_VERSION = "0.5.2";
 
-type Page = "send" | "drives" | "activity" | "organize" | "settings";
+type Page = "send" | "drives" | "activity" | "organize" | "settings" | "about";
 type ThemeChoice = "system" | "light" | "dark";
 
 const ROOT_FOLDER: DriveFolder = { id: "root", name: "My Drive (main folder)", source: "root" };
@@ -605,7 +609,11 @@ export default function App() {
               settings={settings}
               onSettingsChanged={refreshSettings}
               onToast={showToast}
+              onAbout={() => setPage("about")}
             />
+          )}
+          {page === "about" && (
+            <AboutPage onBack={() => setPage("settings")} onToast={showToast} />
           )}
         </main>
       </div>
@@ -1295,6 +1303,7 @@ function SettingsPage({
   settings,
   onSettingsChanged,
   onToast,
+  onAbout,
 }: {
   update: UpdateState;
   onCheckForUpdates: () => void;
@@ -1304,24 +1313,12 @@ function SettingsPage({
   settings: SettingsView | null;
   onSettingsChanged: () => Promise<void>;
   onToast: (m: string) => void;
+  onAbout: () => void;
 }) {
-  const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (settings) setClientId(settings.googleClientId);
-  }, [settings]);
 
-  const saveClientId = async () => {
-    try {
-      await api.saveGoogleClientId(clientId);
-      await onSettingsChanged();
-      onToast("Google app ID saved.");
-    } catch (error) {
-      onToast(errorText(error));
-    }
-  };
 
   const saveSecret = async () => {
     setBusy(true);
@@ -1403,30 +1400,6 @@ function SettingsPage({
 
       <h2 className="section-title">Google Drive connection</h2>
       <div className="card list-card">
-        <div className="setting-row">
-          <div className="grow">
-            <div className="title">Google app ID</div>
-            <div className="sub">
-              arkDrop&apos;s public ID from Google. This is not a password —
-              you normally never need to change it.
-            </div>
-          </div>
-          <div className="field">
-            <input
-              className="text-input"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              aria-label="Google app ID"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <div style={{ marginTop: 8 }}>
-              <button className="btn small" onClick={saveClientId}>
-                Save app ID
-              </button>
-            </div>
-          </div>
-        </div>
         <div className="setting-row">
           <div className="grow">
             <div className="title">Google sign-in</div>
@@ -1529,7 +1502,7 @@ function SettingsPage({
 
       <h2 className="section-title">About</h2>
       <div className="card list-card">
-        <div className="setting-row">
+        <button type="button" className="setting-row row-button" onClick={onAbout}>
           <img src="/logo.svg" alt="" width={36} height={36} style={{ borderRadius: 8 }} />
           <div className="grow">
             <div className="title">arkDrop {APP_VERSION}</div>
@@ -1538,7 +1511,7 @@ function SettingsPage({
             </div>
           </div>
           <ChevronRight size={17} color="var(--text-tertiary)" />
-        </div>
+        </button>
         <div className="setting-row">
           <Trash2 size={18} color="var(--text-secondary)" />
           <div className="grow">
@@ -1549,6 +1522,79 @@ function SettingsPage({
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const DEVELOPER_LINKS: { label: string; detail: string; url: string; mail?: boolean }[] = [
+  { label: "GitHub", detail: "github.com/AbdurRahmanKhan000", url: "https://github.com/AbdurRahmanKhan000" },
+  { label: "LinkedIn", detail: "Connect with me professionally", url: "https://www.linkedin.com/in/abdur-rahman-khan-a51ba33ab/" },
+  { label: "Portfolio", detail: "My projects and work", url: "https://portfolio-arkmfk.vercel.app/" },
+  { label: "arkDrop website", detail: "abdurrahmankhan000.github.io/arkDrop", url: "https://abdurrahmankhan000.github.io/arkDrop/" },
+  { label: "Email", detail: "arkmfk27@gmail.com", url: "mailto:arkmfk27@gmail.com", mail: true },
+];
+
+function AboutPage({ onBack, onToast }: { onBack: () => void; onToast: (m: string) => void }) {
+  const open = async (url: string) => {
+    try {
+      await api.openExternalLink(url);
+    } catch (error) {
+      onToast(errorText(error));
+    }
+  };
+  return (
+    <div className="page">
+      <button type="button" className="btn subtle small back-button" onClick={onBack}>
+        <ArrowLeft size={15} /> Back to Settings
+      </button>
+      <div className="page-head">
+        <img src="/logo.svg" alt="" width={56} height={56} style={{ borderRadius: 12 }} />
+        <div className="grow">
+          <h1>arkDrop {APP_VERSION}</h1>
+          <p className="subtitle">
+            Send files to your Google Drive in one click. Part of the ARK Ecosystem.
+          </p>
+        </div>
+      </div>
+
+      <h2 className="section-title">About the developer</h2>
+      <div className="card list-card">
+        <div className="setting-row">
+          <div className="grow">
+            <div className="title">Abdur Rahman Khan</div>
+            <div className="sub">
+              Software Engineering student at the University of Engineering and
+              Technology Peshawar, and the developer behind the ARK Ecosystem —
+              a family of free tools built to make everyday computer work simpler.
+              arkDrop is one of them: your files go straight from your PC to your
+              Google Drive, with no server in between.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2 className="section-title">Connect</h2>
+      <div className="card list-card">
+        {DEVELOPER_LINKS.map((link) => (
+          <button
+            key={link.url}
+            type="button"
+            className="setting-row row-button"
+            onClick={() => void open(link.url)}
+          >
+            {link.mail ? (
+              <Mail size={18} color="var(--text-secondary)" />
+            ) : (
+              <Globe size={18} color="var(--text-secondary)" />
+            )}
+            <div className="grow">
+              <div className="title">{link.label}</div>
+              <div className="sub">{link.detail}</div>
+            </div>
+            <ExternalLink size={15} color="var(--text-tertiary)" />
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -3,7 +3,6 @@
 //! Version 0.5.0 connects real Google Drive accounts: OAuth sign-in in
 //! the browser, refresh tokens in Windows Credential Manager, resumable
 //! chunked uploads, plus Google Picker to add existing folders.
-//! OneDrive comes later.
 //!
 //! The Google desktop client secret is embedded at compile time in
 //! production builds (injected by CI from a repository secret) so users
@@ -244,6 +243,23 @@ fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         demo_mode: false,
     }
+}
+
+/// Open one of arkDrop's own public links in the system browser.
+/// Allow-listed so the UI can never open arbitrary addresses.
+#[tauri::command]
+fn open_external_link(url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 5] = [
+        "https://github.com/AbdurRahmanKhan000",
+        "https://www.linkedin.com/in/abdur-rahman-khan-a51ba33ab/",
+        "https://portfolio-arkmfk.vercel.app/",
+        "https://abdurrahmankhan000.github.io/arkDrop/",
+        "mailto:arkmfk27@gmail.com",
+    ];
+    if !ALLOWED.contains(&url.as_str()) {
+        return Err("That link could not be opened.".into());
+    }
+    open::that(&url).map_err(|_| "That link could not be opened.".to_string())
 }
 
 #[derive(Serialize)]
@@ -589,7 +605,7 @@ fn spawn_upload(app: tauri::AppHandle, id: String) {
                 _ => return,
             }
         };
-        // At most 3 uploads at once; the rest wait their turn.
+        // At most MAX_PARALLEL_UPLOADS uploads at once; the rest wait.
         loop {
             if control.load(Ordering::SeqCst) == 2 {
                 let mut jobs = state.jobs.lock().unwrap();
@@ -602,7 +618,7 @@ fn spawn_upload(app: tauri::AppHandle, id: String) {
             }
             {
                 let mut active = state.active_uploads.lock().unwrap();
-                if *active < 3 {
+                if *active < crate::core::MAX_PARALLEL_UPLOADS {
                     *active += 1;
                     break;
                 }
@@ -797,7 +813,8 @@ pub fn run() {
             start_uploads,
             upload_control,
             check_destination,
-            provider_details
+            provider_details,
+            open_external_link
         ])
         .run(tauri::generate_context!())
         .expect("error while running arkDrop");
