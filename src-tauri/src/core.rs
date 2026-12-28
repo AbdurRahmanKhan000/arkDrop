@@ -101,6 +101,19 @@ impl QueueStatus {
     }
 }
 
+/// File/folder paths passed on the command line (Explorer right-click
+/// "Send with arkDrop" launches the exe with the chosen path as an
+/// argument). The first entry is the program itself; flags are ignored;
+/// everything else is a path, kept exactly as given so spaces and
+/// Unicode survive.
+pub fn extract_cli_paths(argv: &[String]) -> Vec<String> {
+    argv.iter()
+        .skip(1)
+        .filter(|arg| !arg.is_empty() && !arg.starts_with('-'))
+        .cloned()
+        .collect()
+}
+
 /// Chunk size for resumable uploads. Google requires multiples of 256 KB;
 /// Microsoft Graph accepts ranges up to 60 MiB and recommends 5-10 MiB.
 pub const GOOGLE_CHUNK_BYTES: u64 = 16 * 1024 * 1024;
@@ -203,6 +216,28 @@ mod tests {
         // Neither present: sign-in setup is still needed.
         assert_eq!(resolve_client_secret(None, None), None);
         assert_eq!(resolve_client_secret(Some(""), Some("  ".into())), None);
+    }
+
+    #[test]
+    fn cli_paths_skip_program_and_flags() {
+        let argv: Vec<String> = [
+            "arkDrop.exe",
+            "C:\\Users\\me\\My Documents\\report final.docx",
+            "--some-flag",
+            "D:\\Photos\\café \\u{1f4f7}.jpg",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            extract_cli_paths(&argv),
+            vec![
+                "C:\\Users\\me\\My Documents\\report final.docx".to_string(),
+                "D:\\Photos\\café \\u{1f4f7}.jpg".to_string(),
+            ]
+        );
+        assert!(extract_cli_paths(&["arkDrop.exe".to_string()]).is_empty());
+        assert!(extract_cli_paths(&[]).is_empty());
     }
 
     #[test]

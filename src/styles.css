@@ -293,6 +293,9 @@ input, select, textarea { font-family: inherit; }
 .status.sending { color: var(--accent); }
 .status.paused, .status.waiting, .status.cancelled { color: var(--text-secondary); }
 .row-actions { display: flex; gap: 4px; flex: none; }
+.batch-summary { padding: 14px 18px; margin-bottom: 14px; }
+.batch-summary .row { display: flex; align-items: baseline; justify-content: space-between; }
+.batch-summary .sub { font-size: 13px; color: var(--text-secondary); }
 
 .empty {
   text-align: center; padding: 44px 24px; color: var(--text-secondary);

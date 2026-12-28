@@ -7,17 +7,24 @@ personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
 arkDrop is for Google Drive.
 
-Part of the ARK Ecosystem. Current version: **0.5.2** (Google Drive only; first public release was 0.5.0, NSIS installer with in-app auto-update).
+Part of the ARK Ecosystem. Current version: **0.5.3** (Google Drive only; first public release was 0.5.0, NSIS installer with in-app auto-update).
 
 ## What it does
 
 - **Send files** — drag files in (or choose them), pick a Google account
   and folder, press Send. No Chrome, no Drive website, no hunting for
   the upload button.
+- **Explorer right-click** — right-click any file or folder in Windows
+  Explorer and choose **Send with arkDrop**; arkDrop opens with your
+  selection ready (folders send everything inside them). On Windows 11
+  it lives in the classic menu: right-click, then **Show more options**
+  (or Shift+right-click). It is only a menu entry — nothing runs in the
+  background, so it uses no processor time or memory until clicked.
 - **My drives** — all your Google accounts in one place, with real
   storage usage, connect another account, or disconnect.
-- **Activity** — real upload progress with pause, resume, cancel, and
-  retry. Up to five files send at the same time. Large files upload in chunks using Google's resumable protocol,
+- **Activity** — real upload progress with live sending speed, plain
+  time remaining ("about 2 min left"), a batch summary, and pause,
+  resume, cancel, and retry. Up to five files send at the same time. Large files upload in chunks using Google's resumable protocol,
   so a dropped connection continues where it stopped.
 - **Organize** *(coming in version 2)* — describe how a drive should be
   tidied ("group my photos by month, give documents clear names"), review
@@ -184,8 +191,9 @@ The site source lives in [`docs/`](docs/) and is published with GitHub Pages.
 
 - **Version 1** — real Google Drive connections (0.2.0), existing
   folders via Google Picker (0.3.0),
-  Explorer right-click "Send with arkDrop", system-tray quick drop,
-  and code signing. (Proper NSIS installer: 0.4.0; in-app auto-update: 0.5.0.)
+  Explorer right-click "Send with arkDrop" (0.5.3), system-tray quick
+  drop, and code signing. (Proper NSIS installer: 0.4.0; in-app
+  auto-update: 0.5.0.)
 - **Version 2** — prompt-based organizing with your own AI key
   (ChatGPT, Claude, Gemini, OpenRouter), preview before applying, full undo.
 

@@ -51,6 +51,9 @@ struct AppState {
     connect_cancel: Mutex<Option<Arc<AtomicBool>>>,
     job_counter: Mutex<u64>,
     active_uploads: Mutex<usize>,
+    /// Paths handed over by Explorer right-click on first launch,
+    /// waiting for the interface to pick them up.
+    pending_paths: Mutex<Vec<String>>,
 }
 
 // ------------------------------------------------------------ settings
@@ -510,26 +513,60 @@ struct FileInfo {
     size: u64,
 }
 
+/// Collect files under a path. A folder (from Explorer right-click or
+/// drag-and-drop) expands recursively to the files inside it; symlinked
+/// folders are not followed, so loops cannot hang the app.
+fn collect_files(path: &Path, out: &mut Vec<FileInfo>, depth: usize) {
+    if out.len() >= 2000 || depth > 32 {
+        return;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    if meta.is_file() {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        out.push(FileInfo {
+            path: path.to_string_lossy().into_owned(),
+            name,
+            size: meta.len(),
+        });
+        return;
+    }
+    if meta.is_dir() {
+        if let Ok(entries) = std::fs::read_dir(path) {
+            let mut children: Vec<PathBuf> =
+                entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            children.sort();
+            for child in children {
+                let is_symlink = std::fs::symlink_metadata(&child)
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(false);
+                if is_symlink && child.is_dir() {
+                    continue;
+                }
+                collect_files(&child, out, depth + 1);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 fn stat_files(paths: Vec<String>) -> Vec<FileInfo> {
-    paths
-        .into_iter()
-        .filter_map(|path| {
-            let meta = std::fs::metadata(&path).ok()?;
-            if !meta.is_file() {
-                return None;
-            }
-            let name = Path::new(&path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.clone());
-            Some(FileInfo {
-                path,
-                name,
-                size: meta.len(),
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for path in &paths {
+        collect_files(Path::new(path), &mut out, 0);
+    }
+    out
+}
+
+/// Paths Explorer handed to this first launch, drained once the
+/// interface is ready to show them on the Send screen.
+#[tauri::command]
+fn take_pending_paths(state: State<'_, AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.pending_paths.lock().unwrap())
 }
 
 // --------------------------------------------------------------- uploads
@@ -788,11 +825,30 @@ fn provider_details(provider: String) -> Result<providers::ProviderInfo, String>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let initial_paths = core::extract_cli_paths(&std::env::args().collect::<Vec<_>>());
     tauri::Builder::default()
+        // Explorer invokes the exe once per selected file. Single
+        // instance forwards later paths to the running window instead
+        // of opening a new copy each time. No background process: this
+        // only exists while arkDrop itself is open.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let paths = core::extract_cli_paths(&argv);
+            if !paths.is_empty() {
+                let _ = app.emit("open-paths", paths);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .manage(AppState::default())
+        .manage(AppState {
+            pending_paths: Mutex::new(initial_paths),
+            ..AppState::default()
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             get_settings,
@@ -810,6 +866,7 @@ pub fn run() {
             list_folder_files,
             create_folder,
             stat_files,
+            take_pending_paths,
             start_uploads,
             upload_control,
             check_destination,

@@ -38,7 +38,11 @@ import {
 } from "lucide-react";
 import {
   accountInitial,
+  batchSummary,
+  estimateSpeed,
   fileKind,
+  formatEta,
+  formatSpeed,
   findDuplicates,
   formatBytes,
   mergeFolders,
@@ -51,6 +55,7 @@ import {
   type FileKind,
   type PickedFile,
   type QueueItem,
+  type SpeedSample,
 } from "./lib/core";
 import { api, errorText, type SettingsView } from "./lib/api";
 import {
@@ -62,7 +67,7 @@ import {
   type UpdateState,
 } from "./lib/update";
 
-export const APP_VERSION = "0.5.2";
+export const APP_VERSION = "0.5.3";
 
 type Page = "send" | "drives" | "activity" | "organize" | "settings" | "about";
 type ThemeChoice = "system" | "light" | "dark";
@@ -134,6 +139,7 @@ export default function App() {
   const [update, setUpdate] = useState<UpdateState>(INITIAL_UPDATE_STATE);
   const availableUpdate = useRef<AvailableUpdate | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const speedSamples = useRef(new Map<string, SpeedSample[]>());
 
   const account = accounts.find((a) => a.id === accountId);
   const folder = folders.find((f) => f.id === folderId) ?? ROOT_FOLDER;
@@ -246,21 +252,49 @@ export default function App() {
               event.totalBytes > 0
                 ? Math.min(1, event.sentBytes / event.totalBytes)
                 : q.progress;
-            if (event.status === "done")
-              return { ...q, status: "done" as const, progress: 1, error: undefined };
-            if (event.status === "failed")
+            if (event.status === "done") {
+              speedSamples.current.delete(q.id);
+              return {
+                ...q,
+                status: "done" as const,
+                progress: 1,
+                error: undefined,
+                speedBps: undefined,
+                etaLabel: undefined,
+              };
+            }
+            if (event.status === "failed") {
+              speedSamples.current.delete(q.id);
               return {
                 ...q,
                 status: "failed" as const,
                 progress: Math.max(q.progress, progress),
                 error: event.error ?? "Could not send. Please try again.",
+                speedBps: undefined,
+                etaLabel: undefined,
               };
-            if (event.status === "cancelled")
-              return { ...q, status: "cancelled" as const };
+            }
+            if (event.status === "cancelled") {
+              speedSamples.current.delete(q.id);
+              return { ...q, status: "cancelled" as const, speedBps: undefined, etaLabel: undefined };
+            }
+            if (q.status === "paused") {
+              return { ...q, progress: Math.max(q.progress, progress), speedBps: undefined, etaLabel: undefined };
+            }
+            const { samples, bytesPerSecond } = estimateSpeed(
+              speedSamples.current.get(q.id) ?? [],
+              { atMs: Date.now(), sentBytes: event.sentBytes },
+            );
+            speedSamples.current.set(q.id, samples);
             return {
               ...q,
-              status: q.status === "paused" ? q.status : ("sending" as const),
+              status: "sending" as const,
               progress: Math.max(q.progress, progress),
+              speedBps: bytesPerSecond ?? q.speedBps,
+              etaLabel:
+                bytesPerSecond !== null
+                  ? formatEta(event.totalBytes - event.sentBytes, bytesPerSecond)
+                  : q.etaLabel,
             };
           }),
         );
@@ -305,6 +339,26 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     api
       .onFileDrop((paths) => void addPaths(paths))
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
+  }, [addPaths]);
+
+  // Explorer right-click "Send with arkDrop": paths from this launch,
+  // plus paths forwarded while arkDrop is already open. Files wait on
+  // the Send screen even before an account is connected.
+  useEffect(() => {
+    const receive = (paths: string[]) => {
+      if (paths.length === 0) return;
+      setPage("send");
+      void addPaths(paths);
+    };
+    api.takePendingPaths().then(receive).catch(() => undefined);
+    let unlisten: (() => void) | undefined;
+    api
+      .onOpenPaths(receive)
       .then((fn) => {
         unlisten = fn;
       })
@@ -421,7 +475,10 @@ export default function App() {
     setQueue((current) =>
       current.map((q) => {
         if (q.id !== id) return q;
-        if (action === "pause") return transition(q, "paused");
+        if (action === "pause") {
+          speedSamples.current.delete(q.id);
+          return { ...transition(q, "paused"), speedBps: undefined, etaLabel: undefined };
+        }
         if (action === "resume") return transition(q, "sending");
         if (action === "cancel") return transition(q, "cancelled");
         return transition(q, "sending");
@@ -768,6 +825,34 @@ function SendPage(props: SendPageProps) {
               </button>
             )}
           </div>
+          {files.length > 0 && (
+            <>
+              <p style={{ marginTop: 18 }}>
+                Your {files.length} file{files.length === 1 ? " is" : "s are"} ready
+                below — connect your drive first, then press Send.
+              </p>
+              <div className="card file-list" style={{ textAlign: "left" }}>
+                {files.map((f) => (
+                  <div className="file-row" key={f.id}>
+                    <div className="file-icon">{kindIcon(f.kind)}</div>
+                    <div className="meta">
+                      <div className="name">{f.name}</div>
+                      <div className="detail">
+                        <span>{formatBytes(f.size)}</span>
+                      </div>
+                    </div>
+                    <button
+                      className="btn subtle icon-only"
+                      aria-label={`Remove ${f.name}`}
+                      onClick={() => props.onRemoveFile(f.id)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <>
@@ -1094,6 +1179,26 @@ function ActivityPage({
           </button>
         </div>
       ) : (
+        <>
+        {(() => {
+          const summary = batchSummary(queue);
+          const active = queue.some(
+            (q) => q.status === "sending" || q.status === "waiting" || q.status === "paused",
+          );
+          return active || summary.sent > 0 ? (
+            <div className="card batch-summary">
+              <div className="row">
+                <b>
+                  {summary.sent} of {summary.total} sent
+                </b>
+                <span className="sub">{summary.percent}%</span>
+              </div>
+              <div className="progress" aria-hidden="true">
+                <div className="fill" style={{ width: `${summary.percent}%` }} />
+              </div>
+            </div>
+          ) : null;
+        })()}
         <div className="card list-card">
           {queue.map((q) => (
             <div className="list-row" key={q.id}>
@@ -1102,6 +1207,9 @@ function ActivityPage({
                 <div className="title">{q.fileName}</div>
                 <div className="sub">
                   {formatBytes(q.size)} · To {q.destination}
+                  {q.status === "sending" && q.speedBps
+                    ? ` · ${formatSpeed(q.speedBps)}${q.etaLabel ? ` · ${q.etaLabel}` : ""}`
+                    : ""}
                 </div>
                 {(q.status === "sending" || q.status === "paused" || q.status === "failed") && (
                   <div className="progress" aria-hidden="true">
@@ -1146,6 +1254,7 @@ function ActivityPage({
             </div>
           ))}
         </div>
+        </>
       )}
     </div>
   );

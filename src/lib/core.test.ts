@@ -124,7 +124,45 @@ describe("accountInitial", () => {
   });
 });
 
-import { mergeFolders, storageLabel } from "./core";
+import {
+  batchSummary,
+  estimateSpeed,
+  formatEta,
+  formatSpeed,
+  mergeFolders,
+  storageLabel,
+} from "./core";
+
+describe("speed and time remaining", () => {
+  it("estimates a steady speed from recent readings", () => {
+    let r = estimateSpeed([], { atMs: 0, sentBytes: 0 });
+    expect(r.bytesPerSecond).toBeNull();
+    r = estimateSpeed(r.samples, { atMs: 2000, sentBytes: 4 * 1024 * 1024 });
+    expect(r.bytesPerSecond).toBe(2 * 1024 * 1024);
+    // A later burst is smoothed over the window, not taken raw.
+    r = estimateSpeed(r.samples, { atMs: 4000, sentBytes: 12 * 1024 * 1024 });
+    expect(r.bytesPerSecond).toBe(3 * 1024 * 1024);
+  });
+  it("formats speed and plain-words ETA", () => {
+    expect(formatSpeed(2.4 * 1024 * 1024)).toBe("2.4 MB/s");
+    expect(formatSpeed(850 * 1024)).toBe("850 KB/s");
+    expect(formatSpeed(0)).toBe("");
+    expect(formatEta(5 * 1024 * 1024, 2 * 1024 * 1024)).toBe("a few seconds left");
+    expect(formatEta(240 * 1024 * 1024, 2 * 1024 * 1024)).toBe("about 2 min left");
+    expect(formatEta(3 * 3600 * 1024, 1024)).toBe("about 3 hr left");
+    expect(formatEta(0, 1024)).toBe("");
+    expect(formatEta(1024, 0)).toBe("");
+  });
+  it("summarises a batch by count and bytes", () => {
+    const q = [
+      { ...item("done", 1), size: 300 },
+      { ...item("sending", 0.5), size: 100 },
+      { ...item("waiting", 0), size: 100 },
+    ];
+    expect(batchSummary(q)).toEqual({ sent: 1, total: 3, percent: 70 });
+    expect(batchSummary([])).toEqual({ sent: 0, total: 0, percent: 0 });
+  });
+});
 
 describe("mergeFolders", () => {
   it("dedupes by ID, first occurrence wins", () => {

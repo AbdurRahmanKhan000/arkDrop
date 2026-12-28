@@ -100,6 +100,13 @@ export const api = {
   },
 
   statFiles: (paths: string[]) => invoke<FileInfo[]>("stat_files", { paths }),
+  /** Paths Explorer handed to this launch ("Send with arkDrop"). */
+  takePendingPaths: () => invoke<string[]>("take_pending_paths"),
+  /** Paths forwarded from a later Explorer right-click while running. */
+  async onOpenPaths(handler: (paths: string[]) => void): Promise<() => void> {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<string[]>("open-paths", (event) => handler(event.payload));
+  },
   startUploads: (accountId: string, folderId: string, paths: string[]) =>
     invoke<string[]>("start_uploads", { accountId, folderId, paths }),
   uploadControl: (id: string, action: string) =>

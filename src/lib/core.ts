@@ -75,6 +75,92 @@ export interface QueueItem {
   status: QueueStatus;
   progress: number; // 0..1
   error?: string;
+  /** Live sending speed in bytes/second, while sending. */
+  speedBps?: number;
+  /** Plain-words time remaining, while sending. */
+  etaLabel?: string;
+}
+
+/** One progress reading, for speed estimation. */
+export interface SpeedSample {
+  atMs: number;
+  sentBytes: number;
+}
+
+/**
+ * Add a progress reading and estimate the current speed from the last
+ * few seconds, so the number is steady instead of jumping with every
+ * chunk. Returns the pruned samples plus bytes/second (null until
+ * there is enough movement to judge).
+ */
+export function estimateSpeed(
+  samples: SpeedSample[],
+  sample: SpeedSample,
+  windowMs = 8000,
+): { samples: SpeedSample[]; bytesPerSecond: number | null } {
+  const kept = samples.filter((s) => sample.atMs - s.atMs <= windowMs);
+  // Keep one older reading as the window's starting point.
+  const older = samples.filter((s) => sample.atMs - s.atMs > windowMs);
+  const base = older.length > 0 ? [older[older.length - 1]] : [];
+  const next = [...base, ...kept, sample].filter(
+    (s, i, all) => i === 0 || s.atMs > all[i - 1].atMs,
+  );
+  const first = next[0];
+  const last = next[next.length - 1];
+  const elapsedMs = last.atMs - first.atMs;
+  const moved = last.sentBytes - first.sentBytes;
+  if (next.length < 2 || elapsedMs < 1000 || moved <= 0) {
+    return { samples: next, bytesPerSecond: null };
+  }
+  return { samples: next, bytesPerSecond: (moved / elapsedMs) * 1000 };
+}
+
+/** "2.4 MB/s", "850 KB/s" — plain speed for the Activity list. */
+export function formatSpeed(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return "";
+  return `${formatBytes(bytesPerSecond)}/s`;
+}
+
+/** Plain-words time remaining: "about 2 min left". */
+export function formatEta(remainingBytes: number, bytesPerSecond: number): string {
+  if (
+    !Number.isFinite(remainingBytes) ||
+    !Number.isFinite(bytesPerSecond) ||
+    remainingBytes <= 0 ||
+    bytesPerSecond <= 0
+  ) {
+    return "";
+  }
+  const seconds = remainingBytes / bytesPerSecond;
+  if (seconds < 10) return "a few seconds left";
+  if (seconds < 60) return `about ${Math.max(10, Math.round(seconds / 5) * 5)} seconds left`;
+  if (seconds < 3600) {
+    const minutes = Math.round(seconds / 60);
+    return `about ${minutes} min left`;
+  }
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return minutes > 0
+    ? `about ${hours} hr ${minutes} min left`
+    : `about ${hours} hr left`;
+}
+
+/** Batch summary for Activity: how many sent, overall percent. */
+export function batchSummary(queue: QueueItem[]): {
+  sent: number;
+  total: number;
+  percent: number;
+} {
+  const totalBytes = queue.reduce((sum, q) => sum + q.size, 0);
+  const sentBytes = queue.reduce(
+    (sum, q) => sum + q.size * Math.min(1, Math.max(0, q.progress)),
+    0,
+  );
+  return {
+    sent: queue.filter((q) => q.status === "done").length,
+    total: queue.length,
+    percent: totalBytes > 0 ? Math.round((sentBytes / totalBytes) * 100) : 0,
+  };
 }
 
 /** Human-readable file size, e.g. 1536 -> "1.5 KB". */
