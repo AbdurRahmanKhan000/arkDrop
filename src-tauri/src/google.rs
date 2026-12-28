@@ -314,9 +314,8 @@ pub fn folder_contents_query(folder_id: &str) -> String {
 pub fn friendly_error(status: u16, body: &str) -> String {
     let lower = body.to_lowercase();
     if lower.contains("invalid_grant") {
-        return "Google sign-in has expired. While arkDrop is in Google's \
-                testing mode, sign-in lasts about 7 days. Please reconnect \
-                this account."
+        return "Google sign-in has expired. Please reconnect this \
+                account — your files are safe."
             .into();
     }
     if lower.contains("invalid_client") || lower.contains("unauthorized_client") {
@@ -1154,7 +1153,7 @@ mod tests {
 
     #[test]
     fn error_mapping_is_friendly() {
-        assert!(friendly_error(400, "{\"error\":\"invalid_grant\"}").contains("7 days"));
+        assert!(friendly_error(400, "{\"error\":\"invalid_grant\"}").contains("reconnect"));
         assert!(friendly_error(401, "").contains("reconnect"));
         assert!(friendly_error(403, "storageQuotaExceeded").contains("full"));
         assert!(friendly_error(404, "").contains("folder"));

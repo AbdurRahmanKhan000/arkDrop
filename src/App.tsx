@@ -58,7 +58,7 @@ import {
   type UpdateState,
 } from "./lib/update";
 
-export const APP_VERSION = "0.5.0";
+export const APP_VERSION = "0.5.1";
 
 type Page = "send" | "drives" | "activity" | "organize" | "settings";
 type ThemeChoice = "system" | "light" | "dark";
@@ -760,9 +760,6 @@ function SendPage(props: SendPageProps) {
               </button>
             )}
           </div>
-          <p className="hint" style={{ marginTop: 14 }}>
-            OneDrive is coming soon — Google Drive is ready now.
-          </p>
         </div>
       ) : (
         <>
@@ -794,13 +791,6 @@ function SendPage(props: SendPageProps) {
               </span>
               <span className="email">Add another Google account</span>
             </button>
-            <div className="dest-card" aria-disabled="true" style={{ opacity: 0.55 }}>
-              <span className="row">
-                <b>OneDrive</b>
-                <span className="badge">Coming soon</span>
-              </span>
-              <span className="email">Microsoft accounts arrive in a later version</span>
-            </div>
           </div>
           {props.connecting && (
             <div style={{ marginTop: 10 }}>
@@ -1009,7 +999,7 @@ function DrivesPage({
         <div className="grow">
           <h1>My drives</h1>
           <p className="subtitle">
-            All your Google Drive accounts in one place. OneDrive is coming soon.
+            All your Google Drive accounts in one place.
           </p>
         </div>
         <button className="btn primary" onClick={onConnect} disabled={connecting}>
@@ -1053,22 +1043,8 @@ function DrivesPage({
               </button>
             </div>
           ))}
-          <div className="list-row" style={{ opacity: 0.55 }}>
-            <div className="provider-mark microsoft" aria-hidden="true">O</div>
-            <div className="grow">
-              <div className="title">
-                OneDrive <span className="badge">Coming soon</span>
-              </div>
-              <div className="sub">Microsoft accounts arrive in a later version</div>
-            </div>
-          </div>
         </div>
       )}
-
-      <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 16 }}>
-        While arkDrop is in Google&apos;s testing mode, sign-in lasts about 7 days.
-        If an account asks to reconnect, that is why — your files are safe.
-      </p>
     </div>
   );
 }
@@ -1489,13 +1465,6 @@ function SettingsPage({
             </div>
           </div>
           )}
-        </div>
-        <div className="setting-row">
-          <div className="grow">
-            <div className="title">OneDrive</div>
-            <div className="sub">Microsoft accounts are coming in a later version.</div>
-          </div>
-          <span className="badge">Coming soon</span>
         </div>
         <div className="setting-row">
           <div className="grow">

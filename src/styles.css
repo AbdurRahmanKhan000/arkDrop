@@ -280,7 +280,6 @@ input, select, textarea { font-family: inherit; }
   display: grid; place-items: center; font-weight: 700; font-size: 16px; color: #fff;
 }
 .provider-mark.google { background: #1a73e8; }
-.provider-mark.microsoft { background: #0f6cbd; }
 .list-row .grow { flex: 1; min-width: 0; }
 .list-row .title { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .list-row .sub { font-size: 13px; color: var(--text-secondary); }

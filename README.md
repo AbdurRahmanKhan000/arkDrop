@@ -5,9 +5,9 @@
 arkDrop is a small Windows app that connects your Google Drive accounts —
 personal, university, work, family — and lets you send files from your
 computer to the right drive and folder without opening a browser.
-OneDrive support is coming in a later version.
+arkDrop is for Google Drive.
 
-Part of the ARK Ecosystem. Current version: **0.5.0** (first public release: NSIS installer with in-app auto-update).
+Part of the ARK Ecosystem. Current version: **0.5.1** (Google Drive only; first public release was 0.5.0, NSIS installer with in-app auto-update).
 
 ## What it does
 
@@ -183,7 +183,7 @@ The site source lives in [`docs/`](docs/) and is published with GitHub Pages.
 ## Roadmap
 
 - **Version 1** — real Google Drive connections (0.2.0), existing
-  folders via Google Picker (0.3.0), OneDrive,
+  folders via Google Picker (0.3.0),
   Explorer right-click "Send with arkDrop", system-tray quick drop,
   and code signing. (Proper NSIS installer: 0.4.0; in-app auto-update: 0.5.0.)
 - **Version 2** — prompt-based organizing with your own AI key

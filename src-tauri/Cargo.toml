@@ -1,6 +1,6 @@
 [package]
 name = "arkdrop"
-version = "0.5.0"
+version = "0.5.1"
 description = "arkDrop — send files to any of your drives in one click"
 authors = ["Abdur Rahman Khan"]
 edition = "2021"
