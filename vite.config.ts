@@ -12,7 +12,8 @@ export default defineConfig({
   },
   build: {
     target: "chrome105",
-    minify: "esbuild",
+    // Vite 8 no longer bundles esbuild; oxc is its built-in minifier.
+    minify: "oxc",
     sourcemap: false,
   },
 });
